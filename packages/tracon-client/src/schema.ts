@@ -307,7 +307,7 @@ export interface paths {
         put?: never;
         /**
          * Grants run permission to a skill script.
-         * @description A grant for a skill stored in the database or registered in code pins the content it is given for: send 'expectedContentHash', read from GET /api/skills/{name} (scripts[].contentHash for one script, scriptSetHash when 'scriptName' is omitted and the grant covers every script). A missing or malformed hash returns 400, a 'scriptName' the skill does not carry 404, and a hash that no longer matches the content 409 - read the skill again and review it; the response never carries the current hash. A script whose content changes after the grant does not run until it is granted again. In a multi-tenant host a grant for a stored skill also needs platform authority (an API key with PlatformAdmin, the static token, or the Tracon.PlatformAdmin policy; 403 otherwise), because the script runs under the server's own operating-system identity. A name no stored or code skill carries is granted without a pin and authorizes scripts read from disk only. A key needs AgentsRead to read the hash and SecurityAdmin to grant. Granting while script execution is switched off returns 409 rather than succeeding: a grant that reads as active but never allows a run would be misleading. 'expiresAt' is optional but must be in the future when given (400 otherwise); without it the grant does not expire. A refused request writes nothing; every grant is written to the audit trail.
+         * @description A grant for a skill stored in the database or registered in code pins the content it is given for: send 'expectedContentHash', read from GET /api/skills/{name} (scripts[].contentHash for one script, scriptSetHash when 'scriptName' is omitted and the grant covers every script). A missing or malformed hash returns 400, a 'scriptName' the skill does not carry 404, and a hash that no longer matches the content 409 - read the skill again and review it; the response never carries the current hash. A script whose content changes after the grant does not run until it is granted again. In a multi-tenant host a grant for a stored skill also needs platform authority (an API key with PlatformAdmin, the static token, or the Tracon.PlatformAdmin policy; 403 otherwise), because the script runs under the server's own operating-system identity. A name no stored or code skill carries is granted without a pin and authorizes scripts read from disk only; sending 'expectedContentHash' for such a name returns 400, because a script on disk is not pinned. A key needs AgentsRead to read the hash and SecurityAdmin to grant. Granting while script execution is switched off returns 409 rather than succeeding: a grant that reads as active but never allows a run would be misleading. 'expiresAt' is optional but must be in the future when given (400 otherwise); without it the grant does not expire. A refused request writes nothing; every grant is written to the audit trail.
          */
         post: operations["TraconGrantSkillScript"];
         delete?: never;
@@ -8313,7 +8313,8 @@ export interface components {
             /**
              * @description The content the grant pins, read from `GET /api/skills/{name}`: the
              *     script's `contentHash` when `scriptName` is set, the skill's
-             *     `scriptSetHash` when it is not.
+             *     `scriptSetHash` when it is not. Leave it out for a skill that exists
+             *     only on disk: sending it returns `400`.
              */
             expectedContentHash?: null | string;
         };

@@ -300,58 +300,100 @@ public sealed class SkillScriptGrantTests
     }
 
     /// <summary>
-    /// The skill read resolves a name found only on disk, and shows hashes for it, but a grant
-    /// for that name still pins nothing: a script on disk is part of the deployment and the
-    /// runner never compares its content. A hash sent with the grant is ignored rather than
-    /// written, so the grant does not claim a protection it does not give.
+    /// The skill read resolves a name found only on disk, and shows hashes for it, but the runner
+    /// never compares the content of a script on disk. A grant that sends a hash for such a name
+    /// would read as protected while protecting nothing, so it is refused and nothing is written.
     /// </summary>
-    [Fact]
-    public async Task A_grant_for_a_skill_found_only_on_disk_pins_no_content()
+    [Theory]
+    [InlineData("the hash the read showed")]
+    [InlineData("not-a-hash")]
+    [InlineData("")]
+    public async Task A_content_hash_for_a_skill_found_only_on_disk_is_refused_and_writes_nothing(string expected)
     {
-        var root = Directory.CreateTempSubdirectory("tracon-grant-disk-");
+        using var root = new DiskSkillRoot();
+        await using var host = await root.StartAsync();
 
-        try
+        var shown = await ReadDiskScriptSetHashAsync(host);
+        var sent = string.Equals(expected, "the hash the read showed", StringComparison.Ordinal) ? shown : expected;
+
+        using var response = await host.Client.PostAsJsonAsync(
+            Grants,
+            new SkillScriptGrantRequest { SkillName = "disk-skill", ExpectedContentHash = sent });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).ShouldContain("expectedContentHash");
+        (await GrantCountAsync(host)).ShouldBe(0);
+        (await GrantAuditCountAsync(host)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_grant_without_a_hash_for_a_skill_found_only_on_disk_pins_nothing()
+    {
+        using var root = new DiskSkillRoot();
+        await using var host = await root.StartAsync();
+
+        using (var created = await host.Client.PostAsJsonAsync(Grants, new SkillScriptGrantRequest { SkillName = "disk-skill" }))
         {
-            var skill = Directory.CreateDirectory(Path.Combine(root.FullName, "disk-skill", "scripts"));
-            File.WriteAllText(
-                Path.Combine(root.FullName, "disk-skill", "SKILL.md"),
-                "---\nname: disk-skill\ndescription: A skill read from disk.\n---\nRun the script.\n");
-            File.WriteAllText(Path.Combine(skill.FullName, "hello.sh"), "echo hello\n");
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            (await TraconTestHost.ReadJsonAsync(created)).GetProperty("contentHash").ValueKind
+                .ShouldBe(System.Text.Json.JsonValueKind.Null);
+        }
 
-            await using var host = await TraconTestHost.StartAsync(builder => builder.UseSkillScripts(options =>
+        using var listed = await host.Client.GetAsync(Grants);
+        (await TraconTestHost.ReadJsonAsync(listed)).EnumerateArray().ShouldHaveSingleItem()
+            .GetProperty("contentHash").ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Null);
+        (await GrantAuditCountAsync(host)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_content_hash_for_a_name_no_source_carries_is_refused_and_writes_nothing()
+    {
+        await using var host = await StartWithScriptsAsync();
+
+        using var response = await host.Client.PostAsJsonAsync(
+            Grants,
+            new { skillName = "nowhere-skill", expectedContentHash = new string('A', 64) });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).ShouldContain("disk");
+        (await GrantCountAsync(host)).ShouldBe(0);
+        (await GrantAuditCountAsync(host)).ShouldBe(0);
+    }
+
+    private static async Task<string> ReadDiskScriptSetHashAsync(TraconTestHost host)
+    {
+        using var read = await host.Client.GetAsync(new Uri("/tracon/api/skills/disk-skill", UriKind.Relative));
+        read.StatusCode.ShouldBe(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
+
+        var body = await TraconTestHost.ReadJsonAsync(read);
+        body.GetProperty("origin").GetString().ShouldBe("Disk");
+
+        return body.GetProperty("scriptSetHash").GetString().ShouldNotBeNull();
+    }
+
+    /// <summary>A skill root with one disk skill, <c>disk-skill</c>, and the script <c>hello.sh</c>.</summary>
+    private sealed class DiskSkillRoot : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("tracon-grant-disk-");
+
+        public DiskSkillRoot()
+        {
+            var scripts = Directory.CreateDirectory(Path.Combine(_root.FullName, "disk-skill", "scripts"));
+            File.WriteAllText(
+                Path.Combine(_root.FullName, "disk-skill", "SKILL.md"),
+                "---\nname: disk-skill\ndescription: A skill read from disk.\n---\nRun the script.\n");
+            File.WriteAllText(Path.Combine(scripts.FullName, "hello.sh"), "echo hello\n");
+        }
+
+        public Task<TraconTestHost> StartAsync()
+            => TraconTestHost.StartAsync(builder => builder.UseSkillScripts(options =>
             {
                 options.PlatformIsolationAcknowledged = true;
                 options.Interpreters["sh"] = "/bin/sh";
-                options.SkillRoots.Add(root.FullName);
+                options.SkillRoots.Add(_root.FullName);
             }));
 
-            string shown;
-
-            using (var read = await host.Client.GetAsync(new Uri("/tracon/api/skills/disk-skill", UriKind.Relative)))
-            {
-                read.StatusCode.ShouldBe(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
-                var body = await TraconTestHost.ReadJsonAsync(read);
-                body.GetProperty("origin").GetString().ShouldBe("Disk");
-                shown = body.GetProperty("scriptSetHash").GetString().ShouldNotBeNull();
-            }
-
-            using (var created = await host.Client.PostAsJsonAsync(
-                       Grants,
-                       new SkillScriptGrantRequest { SkillName = "disk-skill", ExpectedContentHash = shown }))
-            {
-                created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-                (await TraconTestHost.ReadJsonAsync(created)).GetProperty("contentHash").ValueKind
-                    .ShouldBe(System.Text.Json.JsonValueKind.Null);
-            }
-
-            using var listed = await host.Client.GetAsync(Grants);
-            (await TraconTestHost.ReadJsonAsync(listed)).EnumerateArray().ShouldHaveSingleItem()
-                .GetProperty("contentHash").ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Null);
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
+        public void Dispose() => _root.Delete(recursive: true);
     }
 
     private static Task<TraconTestHost> StartWithScriptsAsync()

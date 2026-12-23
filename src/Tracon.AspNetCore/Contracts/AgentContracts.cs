@@ -262,8 +262,9 @@ internal sealed record SkillScriptGrantRequest
     /// <para>
     /// Required for a skill stored in the database or registered in code (<c>400</c>
     /// without it). A value that no longer matches the content returns <c>409</c>:
-    /// someone changed the scripts after they were read. Not needed for a skill that
-    /// exists only on disk.
+    /// someone changed the scripts after they were read. A name that no stored or code
+    /// skill carries, such as a skill that exists only on disk, takes no hash: sending
+    /// one returns <c>400</c>, because a script on disk is not pinned.
     /// </para>
     /// <para>
     /// A <c>POST /tracon/api/skill-script-grants</c> body, with the hash shortened
@@ -280,7 +281,8 @@ internal sealed record SkillScriptGrantRequest
     [Description(
         "The content the grant pins, read from `GET /api/skills/{name}`: the\n" +
         "script's `contentHash` when `scriptName` is set, the skill's\n" +
-        "`scriptSetHash` when it is not.")]
+        "`scriptSetHash` when it is not. Leave it out for a skill that exists\n" +
+        "only on disk: sending it returns `400`.")]
     public string? ExpectedContentHash { get; init; }
 }
 

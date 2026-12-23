@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Tracon;
 
@@ -32,9 +33,13 @@ namespace Tracon;
 /// (<see cref="ToolGovernanceAgent"/>), inside the model pipeline for what a chat client ring adds
 /// (<see cref="ToolGovernanceChatClient"/>), and as the agent's last context provider for a run that skipped the first
 /// of the three (<see cref="ToolGovernanceContextProvider"/>). One instance serves every run of the compiled agent, so
-/// it holds no run state: the chain reads the tenant, the user and the run at the call. A function instance is wrapped
-/// once; a provider that makes a new instance on every call has each one wrapped again, and the wrapper is collected
-/// with it.
+/// it holds no run state: the chain reads the tenant, the user and the run at the call, and the names a run offered are
+/// kept on the run's mark (<see cref="ToolRulesRun"/>). A function instance is wrapped once; a provider that makes a new
+/// instance on every call has each one wrapped again, and the wrapper is collected with it.
+/// </para>
+/// <para>
+/// The first completed run of each compiled agent also reports the declarations that matched no tool
+/// (<see cref="ReportUnmatchedDeclarations"/>).
 /// </para>
 /// </remarks>
 internal sealed class ExtensionToolGovernance
@@ -56,6 +61,9 @@ internal sealed class ExtensionToolGovernance
     private readonly string _agentName;
     private readonly BuiltInToolGovernance? _governance;
     private readonly IReadOnlyDictionary<string, ExtensionToolOptions> _declarations;
+    private readonly IReadOnlyDictionary<string, string> _describedBy;
+    private readonly ILogger? _logger;
+    private int _declarationsChecked;
     private readonly HashSet<string> _frameworkToolNames;
     private readonly bool _harness;
     private readonly ConditionalWeakTable<AIFunction, AIFunction> _wrapped = [];
@@ -69,18 +77,71 @@ internal sealed class ExtensionToolGovernance
     /// <param name="declarations">What the extensions declared about their tools, by name.</param>
     /// <param name="frameworkToolNames">The names of the tools of the framework features the definition turns on.</param>
     /// <param name="harness">Whether the agent is a harness agent, which builds a tool-call loop of its own.</param>
+    /// <param name="describedBy">The extension that declared each name of <paramref name="declarations"/>.</param>
+    /// <param name="logger">The logger unmatched declarations are reported to.</param>
     public ExtensionToolGovernance(
         string agentName,
         BuiltInToolGovernance? governance,
         IReadOnlyDictionary<string, ExtensionToolOptions> declarations,
         IEnumerable<string> frameworkToolNames,
-        bool harness = false)
+        bool harness = false,
+        IReadOnlyDictionary<string, string>? describedBy = null,
+        ILogger? logger = null)
     {
         _agentName = agentName;
+        _describedBy = describedBy ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        _logger = logger;
         _governance = governance;
         _declarations = declarations;
         _frameworkToolNames = new HashSet<string>(frameworkToolNames, StringComparer.Ordinal);
         _harness = harness;
+    }
+
+    /// <summary>Gets a value that tells whether a run has declarations left to report on.</summary>
+    public bool ReportsDeclarations => _declarations.Count > 0 && _logger is not null && Volatile.Read(ref _declarationsChecked) == 0;
+
+    /// <summary>
+    /// Logs, once per compiled agent, the declarations that no extension tool of a completed run matched. A declaration
+    /// is matched by name, so a misspelled one leaves the real tool with the defaults. An agent compiled for every run
+    /// (parameter values, a tenant's own provider key) has an instance of these rules per run and logs per run.
+    /// </summary>
+    /// <param name="run">The mark of a run that completed.</param>
+    /// <remarks>
+    /// A run that made no model request through these rules says nothing about the tools, so the next run is judged
+    /// instead. It warns and does not refuse: the tools a provider offers can change from one call to the next.
+    /// </remarks>
+    public void ReportUnmatchedDeclarations(ToolRulesRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        if (!ReportsDeclarations || run.ExtensionToolsOffered is not { } offered)
+        {
+            return;
+        }
+
+        var unmatched = _declarations.Keys
+            .Where(name => !offered.ContainsKey(name))
+            .Order(StringComparer.Ordinal)
+            .Select(name => $"'{name}' (extension '{_describedBy.GetValueOrDefault(name)}')")
+            .ToList();
+
+        // The claim is one atomic step: two runs that end at the same time both get here, and one of them reports.
+        if (Interlocked.Exchange(ref _declarationsChecked, 1) != 0 || unmatched.Count == 0)
+        {
+            return;
+        }
+
+        var seen = offered.Keys.Order(StringComparer.Ordinal).Select(static name => $"'{name}'").ToList();
+
+        _logger!.LogWarning(
+            "Agent '{Agent}': no tool of its agent extensions matched the DescribeTool declaration(s) {Declarations} in the " +
+            "first completed run of this compiled agent. Extension tools that run offered: {Offered}. A declaration is matched " +
+            "by the exact name; a tool under another name runs as External, with no approval and the installation's limits. " +
+            "Ignore this when the tool is only offered in some runs. This is logged once per compiled agent; an agent that is " +
+            "compiled for every run, such as one run with parameter values, logs it on every run.",
+            _agentName,
+            string.Join(", ", unmatched),
+            seen.Count == 0 ? "none" : string.Join(", ", seen));
     }
 
     /// <summary>Puts every tool of a request that needs it into the tool chain.</summary>
@@ -101,6 +162,7 @@ internal sealed class ExtensionToolGovernance
 
         if (ToolRulesRun.Of(governed?.AdditionalProperties, this) is { } run)
         {
+            Note(run, options, governed);
             run.ToolsAboveThePipeline = governed!.Tools?.OfType<AIFunction>().Select(static tool => tool.Name).ToHashSet(StringComparer.Ordinal)
                 ?? new HashSet<string>(StringComparer.Ordinal);
         }
@@ -143,6 +205,11 @@ internal sealed class ExtensionToolGovernance
 
         var above = run?.ToolsAboveThePipeline;
         var governed = Apply(options, refuseApprovals: above is null);
+
+        if (run is not null)
+        {
+            Note(run, options, governed);
+        }
 
         if (!_harness)
         {
@@ -242,6 +309,30 @@ internal sealed class ExtensionToolGovernance
         => _frameworkToolNames.Contains(function.Name)
             && function.UnderlyingMethod?.DeclaringType?.Assembly is { } assembly
             && Array.IndexOf(FrameworkAssemblies, assembly) >= 0;
+
+    // Keeps the names of the extension tools of one model request: the ones these rules had to wrap.
+    private void Note(ToolRulesRun run, ChatOptions? offered, ChatOptions? governed)
+    {
+        if (!ReportsDeclarations)
+        {
+            return;
+        }
+
+        var names = run.NoteModelRequest();
+
+        if (offered?.Tools is not { } before || governed?.Tools is not { } after || ReferenceEquals(before, after))
+        {
+            return;
+        }
+
+        for (var index = 0; index < before.Count; index++)
+        {
+            if (!ReferenceEquals(before[index], after[index]))
+            {
+                names.TryAdd(before[index].Name, 0);
+            }
+        }
+    }
 
     private ChatOptions? Apply(ChatOptions? options, bool refuseApprovals)
     {

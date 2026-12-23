@@ -818,7 +818,8 @@ send.
   the harness output token limit, the harness switches that turn off its skill and mode
   providers, the search limit of conversation memory, and a `todoCompletion` criterion's
   `modes`. It keeps them as they are and names them above the form; change them through
-  code or the management HTTP API.
+  code or the management HTTP API. The one thing it can do with `modes` is clear them all,
+  which applies the criterion in every mode.
 - A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
   browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.

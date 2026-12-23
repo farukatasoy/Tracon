@@ -434,6 +434,20 @@ Five criterion kinds are built in, and each one takes data only:
 | `backgroundTaskCompletion` | No background task is still running | — |
 | `agentReview` | Another agent of the catalog approves the draft | `reviewerAgent` (required), `reviewerAgentVersion` |
 
+`modes` limits `todoCompletion` to the listed [agent modes](/guides/context-and-memory/#know-the-agent-modes):
+in any other mode the criterion does not ask for another iteration. Leave it empty
+to apply the criterion in every mode. The names are those of the definition's
+`modes`, or `plan` and `execute` when it names none, and they are matched with exact
+case. A save with another name, or with any name while
+`disableAgentModeProvider` is on, is refused with `400` and the code
+`loop_criterion_mode_unknown`. A definition that is already stored, or written in
+code, still compiles and logs a warning.
+
+An [agent extension](/guides/any-maf-feature/) can set the modes of a definition
+that names none. Such a definition is not refused: `POST /api/agents/validate`
+reports a warning for a name other than `plan` and `execute`, and the compiled
+agent logs a warning for a name that is not one of its modes.
+
 A criterion whose logic is code is registered in code and referenced by name,
 the same boundary tools and eval checks live behind:
 
@@ -635,6 +649,7 @@ returns `400` with every message:
 | `loop_outcome_invalid` | `harness.loop.onExhausted` or `.onCriterionError` | The value is not a `LoopOutcome` member |
 | `loop_criterion_kind_missing` | `harness.loop.criteria[i].kind` | The kind is empty |
 | `loop_criterion_unknown` | `harness.loop.criteria[i].kind` | The kind is neither built in nor registered |
+| `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have; a **warning** when an extension may set the modes |
 | `loop_marker_missing` | `harness.loop.criteria[i].marker` | A `completionMarker` has no marker |
 | `loop_judge_criteria_missing` | `harness.loop.criteria[i].judgeCriteria`, or `.judgeCriteria[j]` for a blank entry | An `aiJudge` has no criterion, or one of its criteria is blank |
 | `loop_judge_unconfigured` | `harness.loop.criteria[i].kind` | An `aiJudge` on a host with no judge model |
@@ -6193,7 +6208,9 @@ or changing any script stops every script in the skill until it is granted again
 hash that no longer matches returns `409` — read the skill again. In a multi-tenant
 host, granting a stored script also needs platform authority: a key with
 `PlatformAdmin`, the static token, or the `Tracon.PlatformAdmin` policy. A script read
-from disk is not pinned, so keep its directory read-only.
+from disk is not pinned, so keep its directory read-only. A grant for a name that no
+stored or code-defined skill carries covers only disk scripts, so it takes no
+`expectedContentHash`: a request that sends one returns `400` and writes nothing.
 
 :::caution[Tracon does not sandbox]
 It provides **no** filesystem jail, network restriction, memory or CPU quota, or
@@ -11487,6 +11504,15 @@ private sealed class OrderToolsProvider : AIContextProvider
 The sample test runs an agent that names this extension and sees the run stop at the approval
 request. A provider that wraps its tool in an
 `ApprovalRequiredAIFunction` keeps that requirement, with or without a declaration.
+
+A declaration is matched by the exact tool name, so a misspelled name leaves your tool
+with the defaults and no approval. After the first completed run of a compiled agent,
+Tracon logs one warning, once per compilation, for the declarations that no tool of the
+agent's extensions matched in that run. The warning names the extension, the declared
+name, and the tools of your extensions that the run offered. An agent that is compiled
+for every run, such as a run with [parameter values](/concepts/agents/#parameters) or a
+run of a tenant with its own provider key, logs it on every run. A tool that only some
+runs offer can cause the warning; its declaration still applies when the tool is offered.
 
 Some tools stay as they are:
 
@@ -42611,7 +42637,8 @@ send.
   the harness output token limit, the harness switches that turn off its skill and mode
   providers, the search limit of conversation memory, and a `todoCompletion` criterion's
   `modes`. It keeps them as they are and names them above the form; change them through
-  code or the management HTTP API.
+  code or the management HTTP API. The one thing it can do with `modes` is clear them all,
+  which applies the criterion in every mode.
 - A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
   browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -34,6 +35,19 @@ internal sealed class ToolRulesRun(ExtensionToolGovernance rules)
     /// while no ring above the framework's middleware has run.
     /// </summary>
     public HashSet<string>? ToolsAboveThePipeline { get; set; }
+
+    private ConcurrentDictionary<string, byte>? _offered;
+
+    /// <summary>
+    /// Gets the names of the extension tools the run's model requests offered; <see langword="null"/> while no
+    /// request of the run has passed the rules. Filled only while the agent has declarations left to report on.
+    /// </summary>
+    public ConcurrentDictionary<string, byte>? ExtensionToolsOffered => _offered;
+
+    /// <summary>Records that a model request of the run passed the rules.</summary>
+    /// <returns>The set the request's extension tool names go into.</returns>
+    public ConcurrentDictionary<string, byte> NoteModelRequest()
+        => LazyInitializer.EnsureInitialized(ref _offered, static () => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal));
 
     /// <summary>Reads the mark of the run of an agent with <paramref name="rules"/> from additional properties.</summary>
     /// <param name="properties">The run options' or the request's additional properties.</param>
