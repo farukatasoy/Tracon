@@ -347,7 +347,7 @@ Retention removes data by age; it never touches `audit_log`, which is a separate
 hash-chained trail (`GET /api/audit/verify`, signed with a key you set in
 `Tracon:Audit:ChainKeyId`) and stays outside any retention target on purpose. If a data subject request (export or erasure by identity, not
 age) is part of your compliance posture, register an `IDataSubjectResolver` — see
-[Data subject rights](/concepts/governance/#data-subject-rights). Without
+[Data subject rights](/concepts/data-subject-rights/). Without
 one, the export and erasure endpoints return `409` rather than a silent no-op.
 
 ## Production-sensitive defaults

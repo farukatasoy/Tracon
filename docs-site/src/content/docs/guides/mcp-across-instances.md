@@ -1,6 +1,6 @@
 ---
 title: MCP tools and OAuth across instances
-description: Run an MCP server that uses OAuth on two instances - where the token lives, how the provider's redirect reaches either one, and what the mode checks at start.
+description: Run an OAuth MCP server on two instances - where the token lives, how the provider's redirect reaches either one, and what the mode checks at start.
 ---
 
 An MCP server that uses OAuth works on two instances when you change one setting. Two things differ

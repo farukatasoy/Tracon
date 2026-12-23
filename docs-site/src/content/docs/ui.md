@@ -688,7 +688,7 @@ While you [look at another tenant](#looking-at-another-tenant), the confirmation
 that tenant, and in a read-only view only **Export** works. Erasure does not reach the
 knowledge base or an agent's [file memory](/guides/context-and-memory/). Both endpoints
 need a registered `IDataSubjectResolver`; see
-[Data subject rights](/concepts/governance/#data-subject-rights).
+[Data subject rights](/concepts/data-subject-rights/).
 
 ### Tenants
 

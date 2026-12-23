@@ -1,6 +1,6 @@
 ---
 title: Move definitions between installations
-description: Export agents, workflows, skills and MCP servers as one file, check an import with a dry run, and write it into another installation only when the whole file is valid.
+description: Export agents, workflows, skills and MCP servers as one file, dry-run an import, and write it into another installation only when the whole file is valid.
 ---
 
 You build an agent in a development installation. You try it and version it

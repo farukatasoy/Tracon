@@ -1,6 +1,6 @@
 ---
 title: Answering a workflow
-description: How an answer to a waiting workflow is audited and recorded, how a one-answer workflow treats a repeat, and how to answer a tool call that waits for approval.
+description: How an answer to a waiting workflow is audited and recorded, how a one-answer workflow treats a repeat, and how to answer a waiting tool call.
 sidebar:
   order: 6
 ---
@@ -84,7 +84,7 @@ denominator.
 
 ### When the answer's run was erased
 
-A [data subject erasure](/concepts/governance/#data-subject-rights) can remove the run an answer started while the
+A [data subject erasure](/concepts/data-subject-rights/) can remove the run an answer started while the
 run that waits stays. The same answer then starts the work again only when all four hold:
 
 - the answer is not a tool approval;

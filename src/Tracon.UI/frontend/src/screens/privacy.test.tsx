@@ -273,7 +273,7 @@ describe('PrivacyScreen', () => {
     await user.click(button('privacy-preview'));
 
     const link = await screen.findByTestId('privacy-resolver-help');
-    expect(link.getAttribute('href')).toBe('https://tracon.dev/concepts/governance/#data-subject-rights');
+    expect(link.getAttribute('href')).toBe('https://tracon.dev/concepts/data-subject-rights/');
     expect(screen.getByRole('alert').textContent).toContain('no data subject resolver is configured');
     expect(button('privacy-delete').disabled).toBe(true);
   });

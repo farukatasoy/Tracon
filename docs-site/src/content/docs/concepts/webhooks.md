@@ -1,6 +1,6 @@
 ---
 title: Webhooks
-description: Subscribe an endpoint to signed Tracon events. Which events exist, what a payload carries, how the signature and secrets work, and what a delivery guarantees.
+description: Subscribe an endpoint to signed Tracon events. Which events exist, what a payload carries, how signatures and secrets work, and what delivery guarantees.
 sidebar:
   order: 9
 ---

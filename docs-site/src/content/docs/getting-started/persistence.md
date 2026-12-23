@@ -614,7 +614,7 @@ hash chain and reports whether any entry was altered or deleted after it was
 written. Set a chain key and the hash is an HMAC that only your host can produce
 ([Sign the audit chain with a key](/guides/audit-chain-key/)). And because sessions, runs, conversations, and workflow checkpoints are real
 rows now, a data subject's content can be found and erased by identity, not just aged
-out — see [Data subject rights](/concepts/governance/#data-subject-rights).
+out — see [Data subject rights](/concepts/data-subject-rights/).
 
 Both endpoints accept an optional `tenantId` filter; leaving it out never means
 "every tenant" — it resolves to the caller's own ambient tenant. A custom
