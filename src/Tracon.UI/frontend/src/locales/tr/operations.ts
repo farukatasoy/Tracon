@@ -394,7 +394,7 @@ export const trOperations: Pick<Messages, keyof typeof enOperations> = {
   "privacy.subject.title": 'Veri sahibi',
   "privacy.subject.label": 'Veri sahibi kimliği',
   "privacy.subject.hint": 'Uygulamanızın kişiyi tanıdığı kimlik. Veri sahibi çözücünüz onu oturumlara, çalıştırmalara ve konuşmalara bağlar.',
-  "privacy.subject.invalid": '"." ve ".." kimlik olarak gönderilemez.',
+  "privacy.subject.invalid": '"." ya da ".." olan veya "/" içeren kimlik gönderilemez: sunucu başka bir kimlik okur.',
   "privacy.readOnly": '{tenant} kiracısına salt okunur bakıyorsunuz: dışa aktarabilirsiniz, önizleyemez ve silemezsiniz.',
   "privacy.export": 'Dışa aktar',
   "privacy.preview": 'Silmeyi önizle',

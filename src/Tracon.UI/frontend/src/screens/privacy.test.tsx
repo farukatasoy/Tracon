@@ -144,17 +144,18 @@ describe('PrivacyScreen', () => {
     expect(realErasures(calls)).toEqual([]);
   });
 
-  it('keeps a slash of the id in the one path segment', async () => {
+  it('refuses an id with a slash, which the server would receive as another id', async () => {
     const calls: ErasureCall[] = [];
     const user = userEvent.setup();
     restoreFetch = installApiMock([erasureRoute(calls)]);
     renderScreen(<PrivacyScreen meta={testMeta} />);
 
     await user.type(subjectInput(), 'team/42');
-    await user.click(button('privacy-preview'));
-    await screen.findByTestId('privacy-preview-result');
 
-    expect(calls[0]?.path).toContain('/api/data-subjects/team%2F42');
+    expect(screen.getByTestId('privacy-subject-invalid')).toBeTruthy();
+    expect(button('privacy-preview').disabled).toBe(true);
+    expect(button('privacy-export').disabled).toBe(true);
+    expect(calls).toEqual([]);
   });
 
   it('asks for the id before erasing, and sends one erasure for a double click', async () => {
@@ -302,7 +303,7 @@ describe('PrivacyScreen', () => {
 
     try {
       renderScreen(<PrivacyScreen meta={testMeta} />);
-      await user.type(subjectInput(), 'user/42');
+      await user.type(subjectInput(), 'user:42');
       await user.click(button('privacy-export'));
 
       expect((await screen.findByTestId('privacy-export-result')).textContent).toContain('3');

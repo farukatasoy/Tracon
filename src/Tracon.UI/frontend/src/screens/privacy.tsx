@@ -76,9 +76,10 @@ function DataSubjectWorkbench(): ReactNode {
   const [confirming, setConfirming] = useState(false);
 
   const subjectId = text.trim();
-  // A browser resolves '.' and '..' out of the path, even percent-encoded, so such an id would reach another route.
-  const dotSegment = subjectId === '.' || subjectId === '..';
-  const usable = subjectId.length > 0 && !dotSegment;
+  // The id travels as one path segment. A browser resolves '.' and '..' out of the path, even percent-encoded, and the
+  // server keeps an encoded slash encoded, so the resolver would be asked about another id.
+  const unsendable = subjectId === '.' || subjectId === '..' || subjectId.includes('/');
+  const usable = subjectId.length > 0 && !unsendable;
 
   const preview = useMutation({
     mutationFn: (id: string) =>
@@ -129,7 +130,7 @@ function DataSubjectWorkbench(): ReactNode {
             )}
           </Field>
 
-          {dotSegment && (
+          {unsendable && (
             <p className="text-sm text-warn" data-testid="privacy-subject-invalid">
               {t('privacy.subject.invalid')}
             </p>
