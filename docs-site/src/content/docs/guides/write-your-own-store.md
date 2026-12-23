@@ -308,6 +308,10 @@ both contracts check them:
   again after a crash finds the run its item was processing.
 - **`RunQuery.ContinuedFromRunId` filters by the continued run**, within the query's
   tenant. Recovery walks a continuation chain forward with it.
+- **`RunQuery.ErrorClass` and `RunQuery.StartedBefore` narrow the run list too.** A named class matches the runs that
+  carry it. `RunErrorClass.Unknown` matches only `Failed` runs, including the ones with no class, and
+  `GetStatisticsAsync` counts those runs as `Unknown` even when they carry no error, so the count and the list agree.
+  `StartedBefore` is exclusive, like `StartedAfter`.
 - **`RunQuery.Statuses` and `RunQuery.Labels` are lists the store honors whole.** A run matches `Statuses` when its
   status is any one of them, and an empty list or `null` is no filter. Each `RunLabelFilter` is a key, with the values it
   may have (`key IN (values)`; no values asks only for the key), and the filters are combined with AND. A key and a value

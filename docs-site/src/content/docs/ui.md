@@ -80,9 +80,17 @@ the server's reason and keeps the way back.
 
 <a class="ui-shot" href="/screenshots/dashboard.png"><img src="/screenshots/dashboard.png" alt="The dashboard: run counts, error rate, tokens, cost, and a runs-over-time chart" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
-Runs, errors, tokens, and cost across every agent, over a window you choose. Cost
+Runs, errors, tokens, and cost across every agent, over a window you choose: the last
+hour, 24 hours, 7 days or 30 days. The chart, the model, token and agent panels, the error
+breakdown and the feedback panel all count the runs that started in that window. The
+**alerts** are not bound to it: a run that has waited for input for days stays visible. Cost
 appears only when pricing is configured; models with no pricing are counted
 separately rather than silently written as zero.
+
+The **error breakdown** leads to the runs behind each number. An error class opens the run
+list filtered to the failed runs of that class in the same window, child runs included, and
+the sample message opens that run. Eval runs are left out of the dashboard's counts but not
+out of the list, so the list can be longer; an eval run carries a badge there.
 
 A **token breakdown** bar shows where the tokens actually went: prompt-cache hits,
 fresh input, reasoning, and plain output. The four slices are disjoint — cache hits
@@ -225,11 +233,12 @@ that is empty keeps Send disabled. See
 
 <a class="ui-shot" href="/screenshots/runs.png"><img src="/screenshots/runs.png" alt="The run list with status, duration, token counts, and event counts" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
-Every execution, filterable by agent, status, and kind — and, once your application
-binds `IRunAttributionContext`, by **user** and by **label** (`key:value`, or a bare
-key to match any value of it). Only root runs are shown by default — otherwise a
-single question that fanned out to four agents would fill the list with rows nobody
-started.
+Every execution, filterable by agent, status, kind, error class and start time — and, once
+your application binds `IRunAttributionContext`, by **user** and by **label** (`key:value`,
+or a bare key to match any value of it). The filters are part of the address: a reload, a
+new tab and the back button keep them, and the plain **Runs** link opens the list without
+them. Only root runs are shown by default — otherwise a single question that fanned out to
+four agents would fill the list with rows nobody started.
 
 A run's detail header names the user it belongs to and shows its labels as badges. A **step
 run** your own code opened ([Step runs](/guides/step-runs/)) is named by the host's step name, with

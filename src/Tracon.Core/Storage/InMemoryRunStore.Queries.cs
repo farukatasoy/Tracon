@@ -166,6 +166,16 @@ internal sealed partial class InMemoryRunStore
                 continue;
             }
 
+            if (query.StartedBefore is { } before && record.StartedAt >= before)
+            {
+                continue;
+            }
+
+            if (query.ErrorClass is { } errorClass && !MatchesErrorClass(record, errorClass))
+            {
+                continue;
+            }
+
             if (query.ContinuedFromRunId is { } continuedFrom && record.ContinuedFromRunId != continuedFrom)
             {
                 continue;
@@ -209,6 +219,15 @@ internal sealed partial class InMemoryRunStore
 
         return new ValueTask<IReadOnlyList<RunRecord>>(page);
     }
+
+    /// <summary>
+    /// Says whether a run belongs to an error class. <see cref="RunErrorClass.Unknown"/> takes failed runs only, with or
+    /// without a recorded class, as the statistics count them; a named class takes the rows that carry it.
+    /// </summary>
+    private static bool MatchesErrorClass(RunRecord record, RunErrorClass errorClass)
+        => errorClass == RunErrorClass.Unknown
+            ? record.Status == RunStatus.Failed && (record.Error?.Class ?? RunErrorClass.Unknown) == RunErrorClass.Unknown
+            : record.Error?.Class == errorClass;
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(

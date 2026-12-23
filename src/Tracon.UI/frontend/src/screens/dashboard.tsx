@@ -14,6 +14,7 @@ import { Badge, ErrorNote, Loading, PageHeader, Panel, cx } from '../components/
 import { MixedCurrencies } from '../components/mixed-currencies';
 import { StatusDot } from '../components/status-dot';
 import { Link } from '../lib/router';
+import { runsPath } from '../lib/run-filters';
 import type { TraconMetaResponse as Meta, TimeSeriesBucket } from '@tracon/client';
 import type {
   ModelProviderHealth,
@@ -43,7 +44,22 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
   const [range, setRange] = useState<Range>('24h');
   const config = RANGE_CONFIG[range];
 
+  // The panels below the chart count the selected range. The start travels with the answer, so an error row links
+  // to the same window its number was counted over.
   const stats = useQuery({
+    queryKey: ['stats', 'window', range],
+    queryFn: async () => {
+      const startedAfter = windowStart(config.hours);
+      const statistics = (await unwrap(
+        client.GET('/api/stats', { params: { query: { maxAgents: 10, startedAfter } } }),
+      )) as RunStatistics;
+
+      return { startedAfter, statistics };
+    },
+  });
+
+  // The alert strip reads every run: an approval that has waited longer than the range must not disappear from it.
+  const alertStats = useQuery({
     queryKey: ['stats', 10],
     queryFn: () =>
       unwrap(client.GET('/api/stats', { params: { query: { maxAgents: 10 } } })) as Promise<RunStatistics>,
@@ -144,13 +160,13 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
               <ErrorNote error={stats.error} onRetry={() => void stats.refetch()} />
             </div>
           )}
-          {stats.isSuccess && stats.data.currencyCount > 1 && (
+          {stats.isSuccess && stats.data.statistics.currencyCount > 1 && (
             <div className="px-4 pt-3">
-              <MixedCurrencies count={stats.data.currencyCount} />
+              <MixedCurrencies count={stats.data.statistics.currencyCount} />
             </div>
           )}
           {stats.isSuccess && (
-            <ModelBreakdownChart models={stats.data.byModel} currency={stats.data.currency} />
+            <ModelBreakdownChart models={stats.data.statistics.byModel} currency={stats.data.statistics.currency} />
           )}
         </Panel>
 
@@ -161,17 +177,22 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
               <ErrorNote error={stats.error} onRetry={() => void stats.refetch()} />
             </div>
           )}
-          {stats.isSuccess && <TokenBreakdownChart stats={stats.data} />}
+          {stats.isSuccess && <TokenBreakdownChart stats={stats.data.statistics} />}
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('dashboard.topAgents')}>
           {stats.isPending && <Loading rows={5} />}
+          {stats.isError && (
+            <div className="p-4">
+              <ErrorNote error={stats.error} onRetry={() => void stats.refetch()} />
+            </div>
+          )}
           {stats.isSuccess && (
             <dl className="divide-y divide-line">
-              {stats.data.byAgent.length === 0 && (
+              {stats.data.statistics.byAgent.length === 0 && (
                 <p className="px-4 py-4 text-sm text-subtle">{t('dashboard.noRunsInWindow')}</p>
               )}
-              {stats.data.byAgent.map((agent) => (
+              {stats.data.statistics.byAgent.map((agent) => (
                 <div key={agent.agentName} className="flex items-center gap-4 px-4 py-2">
                   <dt className="min-w-0 flex-1 truncate text-base">{agent.agentName}</dt>
                   <dd className="shrink-0 text-sm text-subtle">
@@ -193,20 +214,45 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
 
         <Panel className="lg:col-span-2" title={t('dashboard.errorBreakdown')}>
           {stats.isPending && <Loading rows={3} />}
-          {stats.isSuccess && <ErrorBreakdown classes={stats.data.byErrorClass} />}
+          {stats.isError && (
+            <div className="p-4">
+              <ErrorNote error={stats.error} onRetry={() => void stats.refetch()} />
+            </div>
+          )}
+          {stats.isSuccess && (
+            <ErrorBreakdown classes={stats.data.statistics.byErrorClass} startedAfter={stats.data.startedAfter} />
+          )}
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('dashboard.alerts')}>
-          <AlertsRow
-            runsWithUnknownPricing={stats.data?.runsWithUnknownPricing}
-            awaitingInputRuns={stats.data?.awaitingInputRuns}
-            unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
-            canAdminister={meta.roles.canAdminister}
-          />
+          {alertStats.isPending || health.isPending ? (
+            <Loading rows={1} />
+          ) : (
+            <>
+              {alertStats.isError && (
+                <div className="p-4">
+                  <ErrorNote error={alertStats.error} onRetry={() => void alertStats.refetch()} />
+                </div>
+              )}
+              <AlertsRow
+                runsWithUnknownPricing={alertStats.data?.runsWithUnknownPricing}
+                awaitingInputRuns={alertStats.data?.awaitingInputRuns}
+                unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
+                canAdminister={meta.roles.canAdminister}
+                canSayAllClear={alertStats.isSuccess}
+              />
+            </>
+          )}
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('feedback.title')}>
-          <FeedbackSummary stats={stats.data} isLoading={stats.isPending} />
+          {stats.isError ? (
+            <div className="p-4">
+              <ErrorNote error={stats.error} onRetry={() => void stats.refetch()} />
+            </div>
+          ) : (
+            <FeedbackSummary stats={stats.data?.statistics} isLoading={stats.isPending} />
+          )}
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('onlineEval.title')}>
@@ -353,8 +399,19 @@ function FeedbackSummary({
  * Failed-run breakdown by class. `Unknown` covers rows written
  * before error classification existed — a high share there means the
  * taxonomy is missing a rule, not that runs are actually unclassifiable.
+ *
+ * A class links to the run list filtered the way the count was taken (failed runs, child runs included, the same
+ * start); the sample message links to its run. The count does not include eval runs and the list does, so the list
+ * can be longer when eval runs failed in the window.
  */
-function ErrorBreakdown({ classes }: { classes: RunErrorStatistics[] }): ReactNode {
+function ErrorBreakdown({
+  classes,
+  startedAfter,
+}: {
+  classes: RunErrorStatistics[];
+  /** The start of the window the classes were counted over. */
+  startedAfter: string;
+}): ReactNode {
   const t = useT();
 
   if (classes.length === 0) {
@@ -369,17 +426,33 @@ function ErrorBreakdown({ classes }: { classes: RunErrorStatistics[] }): ReactNo
         return (
           <div key={entry.class} className="px-4 py-2">
             <div className="flex items-center gap-4">
-              <dt className="min-w-0 flex-1 truncate text-base">{t(`dashboard.errorClass.${entry.class}`)}</dt>
+              <dt className="min-w-0 flex-1 truncate text-base">
+                <Link
+                  to={runsPath({
+                    status: 'Failed',
+                    errorClass: entry.class,
+                    startedAfter,
+                    includeChildren: true,
+                  })}
+                >
+                  {t(`dashboard.errorClass.${entry.class}`)}
+                </Link>
+              </dt>
               <dd className="shrink-0 text-sm text-subtle">
                 {t('dashboard.errorClassRuns', { runs: count(entry.totalRuns) })}
               </dd>
             </div>
             {topCluster !== undefined && (
               <p className="mt-1 truncate text-xs text-subtle" title={topCluster.sampleMessage}>
-                {t('dashboard.errorClusterSample', {
-                  count: count(topCluster.count),
-                  message: topCluster.sampleMessage,
-                })}
+                <Link
+                  to={`runs/${encodeURIComponent(topCluster.sampleRunId)}`}
+                  className="hover:text-fg hover:underline focus-visible:underline"
+                >
+                  {t('dashboard.errorClusterSample', {
+                    count: count(topCluster.count),
+                    message: topCluster.sampleMessage,
+                  })}
+                </Link>
                 {' · '}
                 {relativeTime(topCluster.lastSeenAt)}
               </p>
@@ -507,11 +580,14 @@ function AlertsRow({
   awaitingInputRuns,
   unhealthyProviders,
   canAdminister,
+  canSayAllClear,
 }: {
   runsWithUnknownPricing: number | undefined;
   awaitingInputRuns: number | undefined;
   unhealthyProviders: number | undefined;
   canAdminister: boolean;
+  /** `false` while the run counts are unknown: a strip with nothing to report then says nothing. */
+  canSayAllClear: boolean;
 }): ReactNode {
   const t = useT();
   const plural = usePlural();
@@ -520,6 +596,10 @@ function AlertsRow({
   const hasAwaiting = (awaitingInputRuns ?? 0) > 0;
 
   if (!hasUnpriced && !hasUnhealthy && !hasAwaiting) {
+    if (!canSayAllClear) {
+      return null;
+    }
+
     return (
       <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted">
         <StatusDot tone="success" />
@@ -552,6 +632,16 @@ function AlertsRow({
       )}
     </div>
   );
+}
+
+/**
+ * The start of a window of `hours`, on a whole minute: a start to the millisecond would differ on every load, and the
+ * error links carry it into the address.
+ */
+function windowStart(hours: number): string {
+  const minute = 60_000;
+
+  return new Date(Math.floor((Date.now() - hours * 3_600_000) / minute) * minute).toISOString();
 }
 
 /**

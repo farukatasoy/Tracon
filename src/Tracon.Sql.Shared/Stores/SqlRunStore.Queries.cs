@@ -48,7 +48,7 @@ internal sealed partial class SqlRunStore
         var labels = query.Labels is { Count: > 0 } ? query.Labels : null;
 
         return (
-            BuildSelectRuns(statuses, labels),
+            BuildSelectRuns(statuses, labels, query.ErrorClass, query.StartedBefore is not null),
             command =>
             {
                 DbHelpers.AddTenant(command, query.TenantId ?? _tenantContext.TenantId);
@@ -70,6 +70,21 @@ internal sealed partial class SqlRunStore
                 }
 
                 Dialect.AddTimestamp(command, "started_after", query.StartedAfter);
+
+                if (query.StartedBefore is not null)
+                {
+                    Dialect.AddTimestamp(command, "started_before", query.StartedBefore);
+                }
+
+                if (query.ErrorClass == RunErrorClass.Unknown)
+                {
+                    Dialect.AddInt16(command, "error_class_status", (short)RunStatus.Failed);
+                }
+                else if (query.ErrorClass is { } errorClass)
+                {
+                    Dialect.AddInt16(command, "error_class", (short)errorClass);
+                }
+
                 AddNullableUuid(command, "parent_run_id", query.ParentRunId);
                 AddNullableUuid(command, "root_run_id", query.RootRunId);
                 AddNullableUuid(command, "continued_from_run_id", query.ContinuedFromRunId);
@@ -178,16 +193,19 @@ internal sealed partial class SqlRunStore
     }
 
     /// <summary>
-    /// Writes the status and label conditions into the run list statement.
+    /// Writes the status, label, error class and start upper bound conditions into the run list statement.
     /// </summary>
     /// <remarks>
     /// The two lists have no fixed size, so the statement is finished here rather than written once. The text depends only
-    /// on how many statuses, filters and values there are; every key, value and status travels as a parameter. The common
-    /// call with neither filter reuses one finished text.
+    /// on how many statuses, filters and values there are, on which error class condition is asked and on whether the list
+    /// has an upper bound; every key, value and status travels as a parameter. The common call with none of these filters
+    /// reuses one finished text. A named error class is a plain equality, which the partial index on the class answers;
+    /// <see cref="RunErrorClass.Unknown"/> also has to match the failed rows without a class.
     /// </remarks>
-    private string BuildSelectRuns(short[] statuses, IReadOnlyList<RunLabelFilter>? labels)
+    private string BuildSelectRuns(
+        short[] statuses, IReadOnlyList<RunLabelFilter>? labels, RunErrorClass? errorClass, bool hasUpperBound)
     {
-        if (statuses.Length == 0 && labels is null)
+        if (statuses.Length == 0 && labels is null && errorClass is null && !hasUpperBound)
         {
             return _selectRunsWithoutFilters ??= WriteRunListFilters(string.Empty, string.Empty);
         }
@@ -200,6 +218,20 @@ internal sealed partial class SqlRunStore
                 .Append("AND ")
                 .Append(Dialect.LabelFilterCondition("r.labels", index, labels[index].Values?.Count ?? 0))
                 .Append('\n');
+        }
+
+        if (errorClass == RunErrorClass.Unknown)
+        {
+            conditions.Append("AND r.status = @error_class_status AND COALESCE(r.error_class, 0) = 0\n");
+        }
+        else if (errorClass is not null)
+        {
+            conditions.Append("AND r.error_class = @error_class\n");
+        }
+
+        if (hasUpperBound)
+        {
+            conditions.Append("AND r.started_at < @started_before\n");
         }
 
         return WriteRunListFilters(StatusCondition("r.status", statuses.Length), conditions.ToString());

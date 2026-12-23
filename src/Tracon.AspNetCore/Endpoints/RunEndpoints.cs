@@ -69,7 +69,9 @@ internal static partial class RunEndpoints
                 [FromQuery] Guid? rootRunId = null,
                 [FromQuery] Guid? continuedFromRunId = null,
                 [FromQuery] int? skip = null,
-                [FromQuery] int? take = null) =>
+                [FromQuery] int? take = null,
+                [FromQuery] RunErrorClass? errorClass = null,
+                [FromQuery] DateTimeOffset? startedBefore = null) =>
             {
                 // 🚨 A denied list is REJECTED (403), never silently filtered:
                 // there is no single run identity to hide, and filtering rows
@@ -108,6 +110,14 @@ internal static partial class RunEndpoints
                         statusCode: StatusCodes.Status400BadRequest);
                 }
 
+                if (startedAfter is { } lower && startedBefore is { } upper && upper <= lower)
+                {
+                    return TypedResults.Problem(
+                        title: "Range invalid",
+                        detail: "'startedBefore' must be after 'startedAfter'.",
+                        statusCode: StatusCodes.Status400BadRequest);
+                }
+
                 var records = await runs.QueryRunsAsync(
                     new RunQuery
                     {
@@ -118,7 +128,9 @@ internal static partial class RunEndpoints
                         ErrorType = errorType,
                         UserId = userId,
                         Labels = labelFilters,
+                        ErrorClass = errorClass,
                         StartedAfter = startedAfter,
+                        StartedBefore = startedBefore,
 
                         // The default is root runs only: when an agent calls other
                         // agents, the list fills with rows the user did not start.
@@ -152,7 +164,10 @@ internal static partial class RunEndpoints
                 "IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns " +
                 "the runs that continue a given run after an interruption (each continuation names the " +
                 "run it continues in 'continuedFromRunId'); ask again with the newest one to walk the " +
-                "chain forward. If a registered " +
+                "chain forward. 'startedAfter' and 'startedBefore' bound the start time, both exclusive; " +
+                "'startedBefore' at or before 'startedAfter' returns 400. 'errorClass' takes a run error class " +
+                "('errorClass=ProviderError'); 'Unknown' returns failed runs only, including the failed runs that " +
+                "carry no class. A value that names no class returns 400. If a registered " +
                 "IRunAuthorizationHandler denies the caller, the response is 403 — the list is " +
                 "REJECTED, never silently filtered. A 'sessionId' longer than 200 characters, or one " +
                 "that starts or ends with whitespace, returns 400.")

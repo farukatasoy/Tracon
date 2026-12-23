@@ -555,6 +555,20 @@ public sealed class JsonFileRunStore : IRunStore
                     return false;
                 }
 
+                if (query.StartedBefore is { } before && record.StartedAt >= before)
+                {
+                    return false;
+                }
+
+                // Unknown takes failed runs only, with or without a recorded class, as the statistics count them.
+                if (query.ErrorClass is { } errorClass
+                    && (errorClass == RunErrorClass.Unknown
+                        ? record.Status != RunStatus.Failed || (record.Error?.Class ?? RunErrorClass.Unknown) != RunErrorClass.Unknown
+                        : record.Error?.Class != errorClass))
+                {
+                    return false;
+                }
+
                 if (query.ContinuedFromRunId is { } continuedFrom && record.ContinuedFromRunId != continuedFrom)
                 {
                     return false;
@@ -975,17 +989,18 @@ public sealed class JsonFileRunStore : IRunStore
             cacheWriteInputTokens += record.Usage?.CacheWriteInputTokens ?? 0;
             cacheWriteLongInputTokens += record.Usage?.CacheWriteLongInputTokens ?? 0;
 
-            if (record.Status == RunStatus.Failed && record.Error is { } runError)
+            // A failed run counts even without an error or a class: it falls into Unknown.
+            if (record.Status == RunStatus.Failed)
             {
-                var errorClass = runError.Class ?? RunErrorClass.Unknown;
-                var fingerprint = runError.Fingerprint ?? string.Empty;
+                var errorClass = record.Error?.Class ?? RunErrorClass.Unknown;
+                var fingerprint = record.Error?.Fingerprint ?? string.Empty;
 
                 perErrorClass.TryGetValue(errorClass, out var classTotal);
                 perErrorClass[errorClass] = classTotal + 1;
 
                 var clusterKey = (errorClass, fingerprint);
                 perErrorCluster.TryGetValue(clusterKey, out var clusterTally);
-                perErrorCluster[clusterKey] = clusterTally.Add(record, runError);
+                perErrorCluster[clusterKey] = clusterTally.Add(record, record.Error?.Message ?? string.Empty);
             }
 
             if (record.Cost is { } cost)
@@ -1620,13 +1635,13 @@ public sealed class JsonFileRunStore : IRunStore
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct ErrorClusterTally(long Count, string SampleMessage, Guid SampleRunId, DateTimeOffset LastSeenAt)
     {
-        public ErrorClusterTally Add(RunRecord record, RunError error)
+        public ErrorClusterTally Add(RunRecord record, string message)
         {
             var isNewer = Count == 0 || record.StartedAt > LastSeenAt;
 
             return new ErrorClusterTally(
                 Count + 1,
-                isNewer ? error.Message : SampleMessage,
+                isNewer ? message : SampleMessage,
                 isNewer ? record.Id : SampleRunId,
                 isNewer ? record.StartedAt : LastSeenAt);
         }

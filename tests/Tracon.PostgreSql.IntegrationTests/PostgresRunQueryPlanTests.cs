@@ -16,8 +16,8 @@ namespace Tracon.PostgreSql.IntegrationTests;
 /// </para>
 /// <para>
 /// The table holds 30 000 runs: one label with a different value on every run (<c>contentId</c>), one with 50 values
-/// (<c>team</c>), and 100 runs that carry a key no other run has (<c>special</c>). The table is vacuumed and analyzed before the
-/// plans are read. Set <c>TRACON_RUN_PLAN_DIR</c> to write each plan to a file in that directory.
+/// (<c>team</c>), 100 runs that carry a key no other run has (<c>special</c>) and 100 failed runs with an error class. The table
+/// is vacuumed and analyzed before the plans are read. Set <c>TRACON_RUN_PLAN_DIR</c> to write each plan to a file in that directory.
 /// </para>
 /// </remarks>
 public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData data) : IClassFixture<PostgresRunQueryPlanTests.PlanData>
@@ -104,6 +104,16 @@ public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData
         var plan = await ExplainLatestAsync(new LatestRunQuery { TenantId = Tenant, LabelKey = "special" }, "latest-key-only");
 
         plan.ShouldContain($"Bitmap Index Scan on {Index}", Case.Sensitive, plan);
+    }
+
+    [Fact]
+    public async Task A_named_error_class_reads_the_partial_index_on_the_class()
+    {
+        var plan = await ExplainRunListAsync(
+            new RunQuery { TenantId = Tenant, ErrorClass = RunErrorClass.ProviderError },
+            "error-class");
+
+        plan.ShouldContain("runs_error_class_idx", Case.Sensitive, plan);
     }
 
     [Fact]
@@ -199,6 +209,11 @@ public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData
                     INSERT INTO {table} (id, tenant_id, agent_name, status, started_at, is_streaming, labels)
                     SELECT md5(random()::text || clock_timestamp()::text || g)::uuid, '{Tenant}', 'plan-agent', 2, now() - (g || ' seconds')::interval, false,
                            jsonb_build_object('special', 'yes')
+                    FROM generate_series(1, 100) AS g;
+
+                    INSERT INTO {table} (id, tenant_id, agent_name, status, started_at, is_streaming, error_type, error_class)
+                    SELECT md5(random()::text || clock_timestamp()::text || g)::uuid, '{Tenant}', 'plan-agent', 2, now() - (g || ' minutes')::interval, false,
+                           'upstream_error', 1
                     FROM generate_series(1, 100) AS g;
                     """;
 

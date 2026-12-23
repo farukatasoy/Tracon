@@ -9,7 +9,9 @@ description: Filter the run list by status and labels, read the newest run of ea
 |---|---|
 | `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. A comma does not separate values: `status=Failed,Completed` is a `400`. |
 | `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
-| `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
+| `userId`, `agentName`, `kind`, `sessionId`, `errorType` | The run's own fields. |
+| `errorClass` | The [error class](/concepts/run-errors/). `Unknown` asks for failed runs, those without a class included. |
+| `startedAfter`, `startedBefore` | Start time, both exclusive. |
 
 The same label key again adds an **alternative value**; a different key is an **extra condition** the run must also meet.
 `label=team:payments&label=team:billing&label=env:prod` is `team IN (payments, billing) AND env = prod`. A bare key among
