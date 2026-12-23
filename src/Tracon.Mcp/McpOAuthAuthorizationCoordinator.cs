@@ -41,6 +41,13 @@ namespace Tracon;
 /// <see cref="McpOAuthTokenCacheRegistry"/>; they are never written to the database.
 /// </para>
 /// <para>
+/// <strong>A changed authorization server.</strong> Only this flow, which an administrator started, goes on with
+/// an authorization server other than the one the stored token came from, and only for a registration without a
+/// client secret (<see cref="ReauthorizationTokenCache"/>). Either way the start result carries the change, and
+/// the endpoint writes it to the audit trail. With no stored token nothing is compared, and the flow goes to the
+/// server the MCP server names.
+/// </para>
+/// <para>
 /// <strong>Two instances.</strong> The flow lives in the process that started it: the SDK's connection
 /// call waits there, and so does the PKCE verifier. With
 /// <see cref="McpOAuthTokenStore.Memory"/> only that instance can finish the flow. With
@@ -145,23 +152,33 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
         // authorization address (RunAuthorizationAsync's callback handler).
         var pending = new PendingAuthorization(tenantId, serverName, _clock.GetUtcNow());
 
+        // What this flow reads and writes. A client secret belongs to the authorization server it was registered
+        // with, so a registration that holds one is not followed from the stored token's server to another. With no
+        // stored token there is nothing to compare.
+        var tokens = new ReauthorizationTokenCache(
+            _tokenCaches.GetOrCreate(tenantId, server),
+            follow: !McpTransportFactory.HoldsClientSecret(server),
+            change => LogServerChange(serverName, change));
+
         // 🚨 The flow outlives the request that started it (the administrator has until AuthorizationWindow to
         // click), so it starts on a clean execution context, as McpConnection does for a connection. Started
         // inline it kept this request's tenant, audit actor and trace for as long as it ran, and a callback of
         // the SDK then ran as that request.
         using (ExecutionContext.SuppressFlow())
         {
-            _ = Task.Run(() => RunAuthorizationAsync(server, pending), CancellationToken.None);
+            _ = Task.Run(() => RunAuthorizationAsync(server, pending, tokens), CancellationToken.None);
         }
 
         using var timeout = new CancellationTokenSource(mcpOptions.ConnectionTimeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
 
+        McpOAuthStartResult result;
+
         try
         {
             var authorizationUri = await pending.AuthorizationUriReady.Task.WaitAsync(linked.Token).ConfigureAwait(false);
 
-            return new McpOAuthStartResult
+            result = new McpOAuthStartResult
             {
                 Status = McpOAuthOperationStatus.Ok,
                 AuthorizationUri = authorizationUri,
@@ -173,11 +190,21 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
             // Either a timeout (the authorization address was never
             // produced) or the background connection attempt failed before
             // reaching the OAuth step (e.g. a DNS/TLS error); both are the
-            // same "could not connect" outcome.
+            // same "could not connect" outcome. A flow that stopped at a changed
+            // authorization server says so instead.
             Forget(pending);
 
-            return new McpOAuthStartResult { Status = McpOAuthOperationStatus.ConnectionFailed };
+            result = tokens.Change is { Followed: false } stopped
+                ? new McpOAuthStartResult
+                {
+                    Status = McpOAuthOperationStatus.AuthorizationServerChanged,
+                    Error = DescribeStoppedFlow(serverName, stopped),
+                }
+                : new McpOAuthStartResult { Status = McpOAuthOperationStatus.ConnectionFailed };
         }
+
+        // Whatever the outcome: the change was seen, and the administrator's request records it.
+        return result with { AuthorizationServerChange = tokens.Change };
     }
 
     /// <inheritdoc />
@@ -350,12 +377,13 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
     /// once the authorization address is ready, and
     /// <see cref="PendingAuthorization.Completed"/> once the process finishes.
     /// </summary>
-    private async Task RunAuthorizationAsync(McpServerDefinition server, PendingAuthorization pending)
+    private async Task RunAuthorizationAsync(
+        McpServerDefinition server,
+        PendingAuthorization pending,
+        ReauthorizationTokenCache tokens)
     {
         try
         {
-            var tokenCache = _tokenCaches.GetOrCreate(pending.TenantId, server);
-
             var transportOptions = new HttpClientTransportOptions
             {
                 Name = server.Name,
@@ -366,13 +394,13 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
                 // The same builder as the background connection: a copy here
                 // missed every header resolved from configuration.
                 AdditionalHeaders = McpHeaderBuilder.Build(server, _configuration, _keySpace, _logger),
-                // The same settings as the background connection but for the callback handler.
+                // The same settings as the background connection but for the callback handler and the token cache.
                 OAuth = McpTransportFactory.BuildOAuthOptions(
                         server,
                         _configuration,
                         _options.Value,
                         _keySpace,
-                        tokenCache,
+                        tokens,
                         _logger,
                         (context, callbackToken) => AwaitAuthorizationCodeAsync(pending, context, callbackToken))
                     ?? throw new InvalidOperationException($"OAuth is not configured for MCP server '{server.Name}'."),
@@ -528,6 +556,24 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
                 .ConfigureAwait(false);
         }
     }
+
+    private void LogServerChange(string serverName, McpAuthorizationServerChange change)
+        => _logger.LogWarning(
+            "The authorization server of MCP server '{ServerName}' changed from '{PreviousServer}' to " +
+            "'{CurrentServer}'. Followed with a new authorization: {Followed}.",
+            serverName,
+            McpAuthorizationServerChange.Describe(change.Previous),
+            McpAuthorizationServerChange.Describe(change.Current),
+            change.Followed);
+
+    private static string DescribeStoppedFlow(string serverName, McpAuthorizationServerChange change)
+        => $"The authorization server of MCP server '{serverName}' changed from " +
+           $"'{McpAuthorizationServerChange.Describe(change.Previous)}' to " +
+           $"'{McpAuthorizationServerChange.Describe(change.Current)}'. This request sent nothing to the new server, " +
+           "because this registration holds a client secret. Check that the new authorization server is the right " +
+           "one before you authorize again: without the stored token (after a restart or on another instance with the " +
+           "Memory token store, for example) Tracon cannot compare servers and sends the secret to the one the MCP " +
+           "server names. Then delete this MCP server and add it again with a client id and secret registered there.";
 
     /// <summary>Removes every entry that points at the flow.</summary>
     /// <remarks>

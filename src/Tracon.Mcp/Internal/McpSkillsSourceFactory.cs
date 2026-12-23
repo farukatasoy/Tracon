@@ -17,7 +17,8 @@ internal sealed class McpSkillsSourceFactory : IMcpSkillsSourceFactory
         IAuditActorResolver actorResolver,
         ILoggerFactory loggerFactory,
         TraconMetrics? metrics = null,
-        ContentGuardPipeline? guards = null)
+        ContentGuardPipeline? guards = null,
+        TimeProvider? timeProvider = null)
     {
         _guards = guards;
         ArgumentNullException.ThrowIfNull(catalog);
@@ -27,7 +28,8 @@ internal sealed class McpSkillsSourceFactory : IMcpSkillsSourceFactory
 
         _catalog = catalog;
         _logger = loggerFactory.CreateLogger<McpSkillsSource>();
-        _audit = new McpSkillAudit(auditLog, actorResolver, _logger, metrics);
+        // One audit for the process: the window that keeps a refusal to one line an hour lives in it.
+        _audit = new McpSkillAudit(auditLog, actorResolver, _logger, metrics, timeProvider);
     }
 
     /// <inheritdoc />

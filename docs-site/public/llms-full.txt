@@ -2490,6 +2490,9 @@ Runs do **not** — the run history already holds the full record. The one excep
 a content guard's block decision, which is a governance decision rather than a run
 detail and must stay traceable after retention deletes the run.
 
+MCP adds two events: a refused [remote skill](/concepts/tools/#skills-from-an-mcp-server) and a
+[changed authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+
 Most writes happen in store **decorators** rather than in endpoints, so no code path
 can change one of those entities without an entry. The rest are written by the
 endpoint itself, where the audited unit is the operation and not the row it touches —
@@ -6117,8 +6120,14 @@ changes the file, the skill is no longer offered or loaded. A pinned skill's adv
 description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
 is checked against the digest the server declares when it is read, so the server can change it
 and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
-server's skills with their current digest. Every refusal of a named skill is in the audit trail
-as `mcp.skill.rejected`, with the reason.
+server's skills with their current digest.
+
+A pin that no longer matches refuses the skill on every run. Every refusal of a named skill writes
+a warning and counts on [`tracon.mcp.skill.rejections`](/guides/observability/), and the audit
+trail records it as `mcp.skill.rejected`, with the reason. The audit entry is written once an hour
+for the same tenant, server, skill and reason, so a stale pin does not fill the trail. Each
+instance keeps its own hour, so two instances can write an entry each. Put an alert on the counter:
+it has every refusal.
 
 The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
 until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or
@@ -19440,6 +19449,47 @@ Tracon **never registers a client dynamically** (RFC 7591), with either kind. A 
 client secret, and Tracon creates and stores none. Changing the kind, or the callback base of a document client,
 makes another client: the token of the previous one is not used, and you authorize the server again.
 
+## When a server names another authorization server
+
+A token comes from one authorization server. When an MCP server starts to name another one in its metadata, the
+stored token is not used with the new one, and nothing moves by itself:
+
+```mermaid
+flowchart TD
+    accTitle: What happens when an MCP server names another authorization server
+    accDescr: Without a stored token to read, nothing is compared and an authorization goes to the named server, client secret included. With one, the background connection never follows the change, fails, and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409.
+    M["The server names another authorization server"] --> T{"Can this instance read a stored token?"}
+    T -->|no| Z["No comparison: Authorize goes to the named server, client secret included"]
+    T -->|yes| W{"Who connects?"}
+    W -->|"background connection"| B["Fails, and a warning names both servers"]
+    W -->|"administrator: Authorize"| S{"Client secret on the registration?"}
+    S -->|no| N["New authorization at the new server"]
+    S -->|yes| X["409: the request sends nothing to the new server"]
+```
+
+- **The background connection never follows the change.** The server's tools drop out after
+  `Tracon:Mcp:StaleToolRetention`, and the log names the old and the new server and asks you to authorize again.
+- **Without a client secret** (a public client, or a client ID metadata document), **Authorize** starts a new
+  authorization at the new server. The old token is set aside for that flow only and is replaced when the new one
+  arrives; if you close the tab, it is still there.
+- **With a client secret**, the secret was registered with the old server, so **Authorize** answers `409` and that
+  request sends nothing to the new one. Check that the new authorization server is the one you expect, then delete the
+  MCP server and add it again with a client id and secret registered there.
+
+Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail.
+
+**The check needs the stored token.** Tracon compares with the server of the token it can read. There is none to read
+when:
+
+- the registration is new, or its endpoint or client id changed;
+- the application restarted with the `Memory` token store;
+- **Authorize** reaches a second instance with the `Memory` store, which never held the token;
+- the cache entry ended, or cannot be read (the cache is down, or the encryption key is gone).
+
+Then nothing is compared. The authorization goes to whichever server the MCP server names, and **the client secret is
+sent to that server**. Before you authorize again in one of these cases, check the `authorization_servers` list of the
+MCP server's protected resource metadata. Register only MCP servers you trust with that choice.
+
 ## Read next
 
 - [Production deployment](/guides/production/#design-the-process-topology) — the other things that differ with more than one instance
@@ -21474,6 +21524,7 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 | `tracon.judge.score` | Judge score distribution |
 | `tracon.model.cache` | Response-cache lookups, tagged hit, miss or error |
 | `tracon.agent_source.failures` | Agent-source failure and contract-violation count |
+| `tracon.mcp.skill.rejections` | Refusals of a [remote MCP skill](/concepts/tools/#skills-from-an-mcp-server) an agent names, tagged by server. The audit trail holds one entry an hour for the same refusal; this counts every one |
 | `tracon.job.executions` | Background jobs that reached a terminal status |
 | `tracon.job.duration` | Duration of a single background-job attempt, in seconds |
 | `tracon.job.queue.depth` | Outstanding jobs per lane and open status, when enabled |
@@ -21511,6 +21562,7 @@ metric names above.
 | `tracon.compaction.input_tokens` · `tracon.compaction.output_tokens` | Compaction span | What the summarization call itself cost |
 | `tracon.agent_source.name` | `tracon.agent_source.failures` | The failing `IAgentSource`'s name |
 | `tracon.agent_source.operation` | `tracon.agent_source.failures` | `list`, `resolve`, or `consistency` |
+| `tracon.mcp.server.name` | `tracon.mcp.skill.rejections` | The name the MCP server is registered under. The skill and the reason are in the log and the audit trail, not on the metric |
 | `tracon.job.lane` | Every job signal | The lane the job was queued in |
 | `tracon.job.handler_key` | `tracon.job.executions`, `tracon.job.duration` | The key of the handler that ran the job |
 | `tracon.job.status` | Every job signal | A terminal status on the counter and the histogram; an open one on the gauge |
@@ -21543,9 +21595,9 @@ pay a different price for it:
 |---|---|
 | Run spans | Always. A trace is not aggregated, so a tag adds no series. |
 | `tracon.quota.usage` and `tracon.quota.limit` | Always. A quota is a fact about one tenant. A gauge without the tenant says nothing. |
-| `tracon.runs`, `tracon.run.cost`, `tracon.judge.cost`, `tracon.judge.score`, `tracon.model.cache`, `tracon.audit.write_failures`, `tracon.run.recording_failures`, `tracon.job.executions` | Only when `Tracon:Observability:IncludeTenantTag` is `true`. Off by default. |
+| `tracon.runs`, `tracon.run.cost`, `tracon.judge.cost`, `tracon.judge.score`, `tracon.model.cache`, `tracon.audit.write_failures`, `tracon.run.recording_failures`, `tracon.job.executions`, `tracon.mcp.skill.rejections` | Only when `Tracon:Observability:IncludeTenantTag` is `true`. Off by default. |
 
-The tag multiplies every series of those eight metrics by the number of tenants.
+The tag multiplies every series of those nine metrics by the number of tenants.
 A metric backend slows down and bills by the series. Turn the tag on when the
 number of tenants is small and bounded, and a dashboard or an alert must split a
 metric by tenant. With the tag off, the series of all tenants add up, so a chart
@@ -40245,6 +40297,15 @@ authorization an instance announced; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 :::
 
+:::caution[A changed MCP authorization server is noticed only while Tracon holds a token]
+A client secret was registered with one authorization server. Tracon keeps it from another one by comparing that server
+with the one the stored token came from. With no token to read (a restart or a second instance with the `Memory` token
+store, a cache entry that ended or cannot be read) nothing is compared, and the next **Authorize** sends the secret to
+whichever server the MCP server names. Someone who controls that MCP server can collect the secret this way. Check the
+server it names before you authorize it again. `DistributedCache` keeps the token, and so the check, across instances
+and restarts.
+:::
+
 :::caution[The client ID metadata document answers for every server name]
 With `MapMcpOAuthClientMetadata` on, anyone can read
 `GET /api/mcp-servers/{name}/oauth/client-metadata` for any name, registered or not, so the route says nothing about
@@ -41499,6 +41560,22 @@ started it can finish it. Set `Tracon:Mcp:OAuthTokenStore` to `DistributedCache`
 and content protection; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/). With one instance,
 the session ended after 10 minutes: start the authorization again.
+
+### MCP OAuth says the authorization server changed
+
+The MCP server now names another authorization server than the one its stored token came from. Its tools are gone
+from the list and the log says `The authorization server of MCP server ... changed`. Select **Authorize** on the
+server:
+
+- A registration without a client secret is authorized again at the new server.
+- A registration with a client secret answers `409` with both addresses, and that request sends nothing to the new
+  server. Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+
+**Do not restart the application and select Authorize before you have checked the new server.** The check needs the
+stored token. Without it (a restart or a second instance with the `Memory` token store, a cache entry that ended or
+cannot be read) nothing is compared, and the client secret is sent to the server the MCP server names.
+
+See [When a server names another authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
 
 ### An MCP server's tools appear on one instance only
 

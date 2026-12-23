@@ -709,7 +709,11 @@ internal static partial class GovernanceEndpoints
         builder.MapPost("/api/mcp-servers/{name}/oauth/start", async Task<Results<Ok<McpOAuthStartResponse>, ProblemHttpResult>> (
                 string name,
                 [FromServices] IMcpOAuthCoordinator? coordinator,
+                IAuditLog auditLog,
+                IAuditActorResolver actorResolver,
                 ITenantContext tenants,
+                ILoggerFactory loggerFactory,
+                [FromServices] TraconMetrics metrics,
                 CancellationToken cancellationToken) =>
             {
                 if (coordinator is null)
@@ -718,6 +722,30 @@ internal static partial class GovernanceEndpoints
                 }
 
                 var result = await coordinator.StartAsync(tenants.TenantId, name, cancellationToken).ConfigureAwait(false);
+
+                if (result.AuthorizationServerChange is { } change)
+                {
+                    // Best-effort, as every refusal entry is. The request's cancellation does not drop it: the
+                    // change was seen. The address is the field "issuer" because the audit's secret filter masks a
+                    // field whose name holds "authorization".
+                    await AuditRecorder.WriteAsync(
+                        auditLog,
+                        actorResolver,
+                        loggerFactory.CreateLogger("Tracon.GovernanceEndpoints"),
+                        metrics,
+                        tenants.TenantId,
+                        action: "mcp.oauth.authorization-server-changed",
+                        entity: $"mcp:{name}",
+                        before: AuditPayload.Write(writer => writer.WriteString(
+                            "issuer",
+                            McpAuthorizationServerChange.Describe(change.Previous))),
+                        after: AuditPayload.Write(writer =>
+                        {
+                            writer.WriteString("issuer", McpAuthorizationServerChange.Describe(change.Current));
+                            writer.WriteString("outcome", change.Followed ? "followed" : "stopped");
+                        }),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
 
                 return result.Status switch
                 {
@@ -733,6 +761,10 @@ internal static partial class GovernanceEndpoints
                                 "no OAuth callback address is configured, or the server has no client id to present " +
                                 "(a client ID metadata document needs an HTTPS callback address).",
                         statusCode: StatusCodes.Status409Conflict),
+                    McpOAuthOperationStatus.AuthorizationServerChanged => TypedResults.Problem(
+                        title: "Authorization server changed",
+                        detail: result.Error,
+                        statusCode: StatusCodes.Status409Conflict),
                     _ => McpConnectionFailedProblem(name),
                 };
             })
@@ -744,7 +776,12 @@ internal static partial class GovernanceEndpoints
             .WithSummary("Starts the OAuth authorization flow for an MCP server.")
             .WithDescription(
                 "The administrator is redirected to the returned 'authorizationUri'. After approval, " +
-                "the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection.");
+                "the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. " +
+                "When the server now names another authorization server than the one its stored token came from, a " +
+                "registration without a client secret is authorized again at the new one; a registration with a client " +
+                "secret answers 409, and that request sends nothing to the new server. Both outcomes are written to the " +
+                "audit trail as 'mcp.oauth.authorization-server-changed'. With no stored token there is nothing to " +
+                "compare, and the authorization goes to the server the MCP server names, client secret included.");
     }
 
     private static ProblemHttpResult McpNotRegisteredProblem()

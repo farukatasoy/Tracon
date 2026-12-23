@@ -39,9 +39,10 @@ public sealed record McpSkillReference
     /// <see langword="null"/> accepts whatever the server currently publishes.
     /// </summary>
     /// <remarks>
-    /// A skill whose <c>SKILL.md</c> no longer has this digest is not offered to the model and is not loaded, and
-    /// the refusal is written to the audit trail as <c>mcp.skill.rejected</c>. The skill list of a server
-    /// (<c>GET /api/mcp-servers/{name}/skills</c>) gives the current digest.
+    /// A skill whose <c>SKILL.md</c> no longer has this digest is not offered to the model and is not loaded. Every
+    /// refusal writes a warning and counts on the <c>tracon.mcp.skill.rejections</c> metric; the audit trail holds a
+    /// <c>mcp.skill.rejected</c> entry for it once an hour from each instance, not once a run. The skill list of a
+    /// server (<c>GET /api/mcp-servers/{name}/skills</c>) gives the current digest.
     /// </remarks>
     public string? ContentSha256 { get; init; }
 }

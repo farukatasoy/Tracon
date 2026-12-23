@@ -177,8 +177,21 @@ internal static class McpTransportFactory
             && (mcpOptions.OAuthCallbackBaseUri is null || ResolveClientId(server, mcpOptions.OAuthCallbackBaseUri) is null);
 
     /// <summary>
+    /// Whether a registration holds a client secret: a pre-registered client that names a configuration key for one.
+    /// A configured key counts even while its value is empty, because the registration is a confidential client.
+    /// </summary>
+    /// <remarks>
+    /// Such a secret was given to one authorization server. While a stored token shows which one, a changed
+    /// authorization server is followed only for a client without a secret. With no token to read there is nothing to
+    /// compare, and the secret goes to the server the MCP server names.
+    /// </remarks>
+    public static bool HoldsClientSecret(McpServerDefinition server)
+        => server.OAuthClientRegistration == McpOAuthClientRegistration.PreRegistered
+            && server.OAuthClientSecretConfigurationKey is { Length: > 0 };
+
+    /// <summary>
     /// Builds the OAuth settings of a connection, for the background and the interactive path alike; the two
-    /// differ in the authorization callback only.
+    /// differ in the authorization callback and in whether a changed authorization server is followed.
     /// </summary>
     /// <returns>
     /// The settings; <see langword="null"/> when OAuth is off, no callback base is configured, or the server has
@@ -189,7 +202,7 @@ internal static class McpTransportFactory
         IConfiguration configuration,
         TraconMcpOptions mcpOptions,
         McpKeySpace keySpace,
-        ITokenCache tokenCache,
+        ReauthorizationTokenCache tokenCache,
         ILogger logger,
         Func<AuthorizationCallbackContext, CancellationToken, Task<AuthorizationResult?>> authorizationCallback)
     {
@@ -209,6 +222,8 @@ internal static class McpTransportFactory
             Scopes = ParseScopes(server.OAuthScopes),
             RedirectUri = BuildCallbackUri(baseUri, server.Name),
             TokenCache = tokenCache,
+            // The SDK's default choice, plus the check that the server is still the one the token came from.
+            AuthServerSelector = tokenCache.SelectAuthorizationServer,
             AuthorizationCallbackHandler = authorizationCallback,
         };
     }
@@ -229,12 +244,22 @@ internal static class McpTransportFactory
             configuration,
             mcpOptions,
             keySpace,
-            tokenCache,
+            // No administrator is here to accept another authorization server, so none is followed.
+            new ReauthorizationTokenCache(tokenCache, follow: false, change => LogServerChange(server, change, logger)),
             logger,
             (_, _) => Task.FromException<AuthorizationResult?>(
                 new InvalidOperationException(
                     $"MCP server '{server.Name}' requires OAuth authorization. " +
                     "Start the /oauth/start flow from the admin UI with 'Authorize'.")));
+
+    private static void LogServerChange(McpServerDefinition server, McpAuthorizationServerChange change, ILogger logger)
+        => logger.LogWarning(
+            "The authorization server of MCP server '{ServerName}' changed from '{PreviousServer}' to '{CurrentServer}', " +
+            "so its stored token is not used with it. Check that the new server is the right one, then select " +
+            "'Authorize' on the server; a registration with a client secret has to be created again.",
+            server.Name,
+            McpAuthorizationServerChange.Describe(change.Previous),
+            McpAuthorizationServerChange.Describe(change.Current));
 
     /// <summary>Resolves the OAuth client secret from configuration.</summary>
     /// <remarks>A client identified by a metadata document is public: it has no secret, whatever a row names.</remarks>

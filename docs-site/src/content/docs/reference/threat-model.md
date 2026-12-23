@@ -157,6 +157,15 @@ authorization an instance announced; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 :::
 
+:::caution[A changed MCP authorization server is noticed only while Tracon holds a token]
+A client secret was registered with one authorization server. Tracon keeps it from another one by comparing that server
+with the one the stored token came from. With no token to read (a restart or a second instance with the `Memory` token
+store, a cache entry that ended or cannot be read) nothing is compared, and the next **Authorize** sends the secret to
+whichever server the MCP server names. Someone who controls that MCP server can collect the secret this way. Check the
+server it names before you authorize it again. `DistributedCache` keeps the token, and so the check, across instances
+and restarts.
+:::
+
 :::caution[The client ID metadata document answers for every server name]
 With `MapMcpOAuthClientMetadata` on, anyone can read
 `GET /api/mcp-servers/{name}/oauth/client-metadata` for any name, registered or not, so the route says nothing about

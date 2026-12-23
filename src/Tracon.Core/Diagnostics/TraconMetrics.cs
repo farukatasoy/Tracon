@@ -140,6 +140,11 @@ internal sealed class TraconMetrics : IDisposable
             unit: "{failure}",
             description: "Rate-limit counter store calls that failed, tagged by limiter (endpoint or trigger). The instance applied its local limit instead.");
 
+        McpSkillRejections = _meter.CreateCounter<long>(
+            TraconDiagnostics.McpSkillRejectionCounterName,
+            unit: "{rejection}",
+            description: "Refusals of a remote MCP skill that an agent names, tagged by server, and by tenant when IncludeTenantTag is on.");
+
         ProviderFiles = _meter.CreateCounter<long>(
             TraconDiagnostics.ProviderFileCounterName,
             unit: "{operation}",
@@ -151,6 +156,9 @@ internal sealed class TraconMetrics : IDisposable
 
     /// <summary>Provider file counter. Tags: provider, operation, outcome.</summary>
     public Counter<long> ProviderFiles { get; }
+
+    /// <summary>Remote MCP skill refusal counter. Tags: server.</summary>
+    public Counter<long> McpSkillRejections { get; }
 
     /// <summary>Run duration. Tags: agent, status.</summary>
     public Histogram<double> RunDuration { get; }
@@ -433,6 +441,20 @@ internal sealed class TraconMetrics : IDisposable
 
         AddTenantTag(ref tags, tenantId);
         ProviderFiles.Add(1, tags);
+    }
+
+    /// <summary>Records one refusal of a remote MCP skill.</summary>
+    /// <param name="serverName">The MCP server's registered name. The skill and the reason are not tags.</param>
+    /// <param name="tenantId">The tenant whose run refused the skill.</param>
+    public void RecordMcpSkillRejection(string serverName, string? tenantId)
+    {
+        var tags = new TagList
+        {
+            { TraconDiagnostics.Tags.McpServerName, serverName },
+        };
+
+        AddTenantTag(ref tags, tenantId);
+        McpSkillRejections.Add(1, tags);
     }
 
     /// <summary>Records an audit entry that could not be written.</summary>

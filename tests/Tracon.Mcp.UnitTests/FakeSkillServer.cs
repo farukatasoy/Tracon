@@ -141,7 +141,7 @@ internal sealed class FakeSkillServerRig
     {
         Options = options ?? new TraconMcpOptions();
         Server = new McpSkillServer("remote", Transport, () => Options, Clock, NullLogger.Instance);
-        Audit = new McpSkillAudit(Log, new NoActor(), NullLogger.Instance);
+        Audit = new McpSkillAudit(Log, new NoActor(), NullLogger.Instance, timeProvider: Clock);
     }
 
     public FakeSkillTransport Transport { get; } = new();

@@ -76,6 +76,7 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 | `tracon.judge.score` | Judge score distribution |
 | `tracon.model.cache` | Response-cache lookups, tagged hit, miss or error |
 | `tracon.agent_source.failures` | Agent-source failure and contract-violation count |
+| `tracon.mcp.skill.rejections` | Refusals of a [remote MCP skill](/concepts/tools/#skills-from-an-mcp-server) an agent names, tagged by server. The audit trail holds one entry an hour for the same refusal; this counts every one |
 | `tracon.job.executions` | Background jobs that reached a terminal status |
 | `tracon.job.duration` | Duration of a single background-job attempt, in seconds |
 | `tracon.job.queue.depth` | Outstanding jobs per lane and open status, when enabled |
@@ -113,6 +114,7 @@ metric names above.
 | `tracon.compaction.input_tokens` · `tracon.compaction.output_tokens` | Compaction span | What the summarization call itself cost |
 | `tracon.agent_source.name` | `tracon.agent_source.failures` | The failing `IAgentSource`'s name |
 | `tracon.agent_source.operation` | `tracon.agent_source.failures` | `list`, `resolve`, or `consistency` |
+| `tracon.mcp.server.name` | `tracon.mcp.skill.rejections` | The name the MCP server is registered under. The skill and the reason are in the log and the audit trail, not on the metric |
 | `tracon.job.lane` | Every job signal | The lane the job was queued in |
 | `tracon.job.handler_key` | `tracon.job.executions`, `tracon.job.duration` | The key of the handler that ran the job |
 | `tracon.job.status` | Every job signal | A terminal status on the counter and the histogram; an open one on the gauge |
@@ -145,9 +147,9 @@ pay a different price for it:
 |---|---|
 | Run spans | Always. A trace is not aggregated, so a tag adds no series. |
 | `tracon.quota.usage` and `tracon.quota.limit` | Always. A quota is a fact about one tenant. A gauge without the tenant says nothing. |
-| `tracon.runs`, `tracon.run.cost`, `tracon.judge.cost`, `tracon.judge.score`, `tracon.model.cache`, `tracon.audit.write_failures`, `tracon.run.recording_failures`, `tracon.job.executions` | Only when `Tracon:Observability:IncludeTenantTag` is `true`. Off by default. |
+| `tracon.runs`, `tracon.run.cost`, `tracon.judge.cost`, `tracon.judge.score`, `tracon.model.cache`, `tracon.audit.write_failures`, `tracon.run.recording_failures`, `tracon.job.executions`, `tracon.mcp.skill.rejections` | Only when `Tracon:Observability:IncludeTenantTag` is `true`. Off by default. |
 
-The tag multiplies every series of those eight metrics by the number of tenants.
+The tag multiplies every series of those nine metrics by the number of tenants.
 A metric backend slows down and bills by the series. Turn the tag on when the
 number of tenants is small and bounded, and a dashboard or an alert must split a
 metric by tenant. With the tag off, the series of all tenants add up, so a chart

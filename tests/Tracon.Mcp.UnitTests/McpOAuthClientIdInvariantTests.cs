@@ -34,7 +34,7 @@ public sealed class McpOAuthClientIdInvariantTests
             new ConfigurationBuilder().Build(),
             CimdOptions(CallbackBase),
             KeySpace(),
-            new InMemoryMcpTokenCache(),
+            new ReauthorizationTokenCache(new InMemoryMcpTokenCache(), follow: true),
             NullLogger.Instance,
             static (_, _) => Task.FromResult<AuthorizationResult?>(null));
 
