@@ -316,7 +316,9 @@ library does not take on. A nullable enum is written once as nullable instead of
 nullable free-form value is written as `anyOf` instead of `oneOf` (a `null` matches both of
 its branches, and `oneOf` allows exactly one); a dictionary of free-form values names its
 value schema, so a TypeScript client types it as `{ [key: string]: unknown }` and not as
-`Record<string, never>`. Your own `AddOpenApi()` document shows the raw shapes the .NET
+`Record<string, never>`, and the .NET client as `IDictionary<string, object>`. That covers
+the arguments of a tool call and the `additionalProperties` of messages, content and
+annotations. Your own `AddOpenApi()` document shows the raw shapes the .NET
 generator writes. The transformer is a single file in the reference host,
 `samples/Tracon.Api/OpenApi/PublishedDocumentCorrections.cs`; copy it if you publish the
 document or generate a client from it.

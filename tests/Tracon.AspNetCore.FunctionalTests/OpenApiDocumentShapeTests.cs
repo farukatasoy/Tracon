@@ -41,6 +41,48 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
         "TraconListWorkflowRequests",
     };
 
+    /// <summary>
+    /// The members of the document that are dictionaries of string to <c>object</c> on the server: the <c>additionalProperties</c>
+    /// bag of the message, content and annotation types, and the arguments of a tool call. Each is named, so the list says
+    /// what the correction changes.
+    /// </summary>
+    private static readonly (string Schema, string Member)[] ObjectDictionaryMembers =
+    [
+        ("AIAnnotationBase", "additionalProperties"),
+        ("AIAnnotationCitationAnnotation", "additionalProperties"),
+        ("AIContentBase", "additionalProperties"),
+        ("AIContentCodeInterpreterToolResultContent", "additionalProperties"),
+        ("AIContentDataContent", "additionalProperties"),
+        ("AIContentErrorContent", "additionalProperties"),
+        ("AIContentFunctionCallContent", "additionalProperties"),
+        ("AIContentFunctionCallContent", "arguments"),
+        ("AIContentFunctionResultContent", "additionalProperties"),
+        ("AIContentHostedFileContent", "additionalProperties"),
+        ("AIContentHostedVectorStoreContent", "additionalProperties"),
+        ("AIContentImageGenerationToolResultContent", "additionalProperties"),
+        ("AIContentInputRequestContent", "additionalProperties"),
+        ("AIContentInputResponseContent", "additionalProperties"),
+        ("AIContentMcpServerToolResultContent", "additionalProperties"),
+        ("AIContentTextContent", "additionalProperties"),
+        ("AIContentTextReasoningContent", "additionalProperties"),
+        ("AIContentToolApprovalRequestContent", "additionalProperties"),
+        ("AIContentToolApprovalResponseContent", "additionalProperties"),
+        ("AIContentToolCallContent", "additionalProperties"),
+        ("AIContentToolResultContent", "additionalProperties"),
+        ("AIContentUriContent", "additionalProperties"),
+        ("AIContentUsageContent", "additionalProperties"),
+        ("AIContentWebSearchToolResultContent", "additionalProperties"),
+        ("ChatMessage", "additionalProperties"),
+        ("ToolCallContentCodeInterpreterToolCallContent", "additionalProperties"),
+        ("ToolCallContentImageGenerationToolCallContent", "additionalProperties"),
+        ("ToolCallContentMcpServerToolCallContent", "additionalProperties"),
+        ("ToolCallContentMcpServerToolCallContent", "arguments"),
+        ("ToolCallContentWebSearchToolCallContent", "additionalProperties"),
+    ];
+
+    /// <summary>The objects that are empty on purpose: a component with no member of its own, not a dictionary.</summary>
+    private static readonly string[] KnownEmptyObjects = ["#/components/schemas/AnnotatedRegion"];
+
     [Fact]
     public async Task No_nullable_member_is_written_with_two_branches_that_both_accept_null()
     {
@@ -140,7 +182,7 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
     }
 
     [Fact]
-    public async Task Every_string_keyed_json_element_dictionary_declares_what_its_values_are()
+    public async Task Every_string_keyed_free_form_dictionary_of_a_tracon_type_declares_what_its_values_are()
     {
         var document = await FetchDocumentAsync();
         var schemas = document.GetProperty("components").GetProperty("schemas");
@@ -155,7 +197,7 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
                 continue;
             }
 
-            foreach (var member in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static member => PublishedDocumentCorrections.IsJsonElementDictionary(member.PropertyType)))
+            foreach (var member in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static member => PublishedDocumentCorrections.IsFreeFormDictionary(member.PropertyType)))
             {
                 var name = member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(member.Name);
 
@@ -176,6 +218,91 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
         // The generator turns a bare `type: object` into Record<string, never>, which no key may carry a value.
         examined.ShouldBeGreaterThanOrEqualTo(5);
         bare.ShouldBeEmpty("a dictionary with no value schema is Record<string, never> in TypeScript: " + string.Join(", ", bare));
+    }
+
+    [Fact]
+    public async Task Every_object_valued_dictionary_member_declares_that_it_takes_any_value()
+    {
+        var document = await FetchDocumentAsync();
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        var bare = new List<string>();
+
+        foreach (var (schema, member) in ObjectDictionaryMembers)
+        {
+            var property = schemas.GetProperty(schema).GetProperty("properties").GetProperty(member);
+
+            // `{}` is "any JSON value": an object-valued dictionary says nothing narrower than that.
+            if (!property.TryGetProperty("additionalProperties", out var values)
+                || values.ValueKind != JsonValueKind.Object
+                || values.EnumerateObject().Any())
+            {
+                bare.Add($"{schema}.{member}");
+            }
+        }
+
+        bare.ShouldBeEmpty("a dictionary with no value schema is Record<string, never> in TypeScript: " + string.Join(", ", bare));
+    }
+
+    [Fact]
+    public async Task No_object_in_the_document_is_left_without_a_value_schema()
+    {
+        // A `type: object` with no member, no value schema and no composition takes no key in a type system that reads the
+        // document: the TypeScript generator writes Record<string, never>. A new dictionary of a shape the corrections do
+        // not know, at any depth, turns this red.
+        var document = await FetchDocumentAsync();
+        var bare = new List<string>();
+
+        Scan(document, "#", bare);
+
+        // The allow-list is not stale: each entry is still empty.
+        KnownEmptyObjects.ShouldAllBe(path => bare.Contains(path));
+        bare.Except(KnownEmptyObjects, StringComparer.Ordinal)
+            .ShouldBeEmpty("objects with no value schema: " + string.Join(", ", bare.Except(KnownEmptyObjects, StringComparer.Ordinal)));
+
+        static void Scan(JsonElement node, string path, List<string> bare)
+        {
+            switch (node.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    if (IsBareObject(node))
+                    {
+                        bare.Add(path);
+                    }
+
+                    foreach (var member in node.EnumerateObject())
+                    {
+                        Scan(member.Value, path + "/" + member.Name, bare);
+                    }
+
+                    break;
+                case JsonValueKind.Array:
+                    var index = 0;
+
+                    foreach (var item in node.EnumerateArray())
+                    {
+                        Scan(item, path + "[" + index++ + "]", bare);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        static bool IsBareObject(JsonElement node)
+        {
+            if (!node.TryGetProperty("type", out var type))
+            {
+                return false;
+            }
+
+            var isObject = type.ValueKind == JsonValueKind.Array
+                ? type.EnumerateArray().Any(static item => item.ValueEquals("object"))
+                : type.ValueKind == JsonValueKind.String && type.ValueEquals("object");
+
+            return isObject && !node.EnumerateObject().Any(static entry => entry.Name is
+                "properties" or "additionalProperties" or "patternProperties" or "allOf" or "anyOf" or "oneOf" or "$ref" or "enum" or "const");
+        }
     }
 
     [Fact]
@@ -321,6 +448,21 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
 
         responses.TryGetProperty("501", out var notImplemented).ShouldBeTrue($"{operationId} does not list 501");
         notImplemented.GetProperty("content").TryGetProperty("application/problem+json", out _).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("TraconOpenAIChatCompletions")]
+    [InlineData("TraconOpenAIResponses")]
+    public async Task An_openai_compatible_operation_lists_the_501_a_key_gets_while_idempotency_is_off(string operationId)
+    {
+        // These routes answer every refusal as the OpenAI error envelope, so the 501 is listed as one, not as a problem
+        // document (OpenAIFilterDenialShapeTests sends the key and reads the body).
+        var document = await FetchDocumentAsync();
+        var responses = OpenApiTestHelpers.FindByOperationId(document, operationId).GetProperty("responses");
+
+        responses.TryGetProperty("501", out var notImplemented).ShouldBeTrue($"{operationId} does not list 501");
+        notImplemented.GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString()
+            .ShouldNotBeNull().ShouldEndWith("/OpenAIErrorEnvelope");
     }
 
     private static IEnumerable<string> RequiredNames(JsonElement schema)

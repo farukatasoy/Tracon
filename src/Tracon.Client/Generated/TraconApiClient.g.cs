@@ -18942,6 +18942,16 @@ namespace Tracon.Client.Generated
                             throw new TraconApiException<OpenAIErrorEnvelope>("Unprocessable Entity", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
+                        if (status_ == 501)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Not Implemented", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
                         if (status_ == 502)
                         {
                             var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
@@ -19110,6 +19120,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<OpenAIErrorEnvelope>("Unprocessable Entity", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 501)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Not Implemented", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         if (status_ == 502)
@@ -19286,6 +19306,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<OpenAIErrorEnvelope>("Unprocessable Entity", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 501)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Not Implemented", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         if (status_ == 502)
@@ -19466,6 +19496,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<OpenAIErrorEnvelope>("Unprocessable Entity", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 501)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Not Implemented", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         if (status_ == 502)
@@ -21623,7 +21663,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AnnotatedRegion>? AnnotatedRegions { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21654,7 +21694,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AnnotatedRegion>? AnnotatedRegions { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21681,7 +21721,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21725,7 +21765,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21750,7 +21790,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21775,7 +21815,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21791,7 +21831,7 @@ namespace Tracon.Client.Generated
         public string Name { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("arguments")]
-        public object? Arguments { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? Arguments { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("informationalOnly")]
         public bool InformationalOnly { get; set; } = default!;
@@ -21803,7 +21843,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21825,7 +21865,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21862,7 +21902,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21881,7 +21921,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21922,7 +21962,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21941,7 +21981,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -21960,7 +22000,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22010,7 +22050,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22029,7 +22069,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22051,7 +22091,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22076,7 +22116,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22104,7 +22144,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22123,7 +22163,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22142,7 +22182,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22164,7 +22204,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22183,7 +22223,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22227,7 +22267,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -22903,7 +22943,7 @@ namespace Tracon.Client.Generated
         public string? MessageId { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -31280,7 +31320,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -31327,7 +31367,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -31346,7 +31386,7 @@ namespace Tracon.Client.Generated
         public string? ServerName { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("arguments")]
-        public object? Arguments { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? Arguments { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("callId")]
         public string CallId { get; set; } = default!;
@@ -31355,7 +31395,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 
@@ -31377,7 +31417,7 @@ namespace Tracon.Client.Generated
         public System.Collections.Generic.ICollection<AIAnnotation>? Annotations { get; set; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("additionalProperties")]
-        public object? AdditionalProperties { get; set; } = default!;
+        public System.Collections.Generic.IDictionary<string, object>? AdditionalProperties { get; set; } = default!;
 
     }
 

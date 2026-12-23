@@ -3822,7 +3822,9 @@ export interface components {
         AIAnnotation: components["schemas"]["AIAnnotationCitationAnnotation"] | components["schemas"]["AIAnnotationBase"];
         AIAnnotationBase: {
             annotatedRegions?: null | components["schemas"]["AnnotatedRegion"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIAnnotationCitationAnnotation: {
             /** @enum {string} */
@@ -3834,12 +3836,16 @@ export interface components {
             toolName?: null | string;
             snippet?: null | string;
             annotatedRegions?: null | components["schemas"]["AnnotatedRegion"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContent: components["schemas"]["AIContentDataContent"] | components["schemas"]["AIContentErrorContent"] | components["schemas"]["AIContentFunctionCallContent"] | components["schemas"]["AIContentFunctionResultContent"] | components["schemas"]["AIContentHostedFileContent"] | components["schemas"]["AIContentHostedVectorStoreContent"] | components["schemas"]["AIContentTextContent"] | components["schemas"]["AIContentTextReasoningContent"] | components["schemas"]["AIContentUriContent"] | components["schemas"]["AIContentUsageContent"] | components["schemas"]["AIContentToolCallContent"] | components["schemas"]["AIContentToolResultContent"] | components["schemas"]["AIContentInputRequestContent"] | components["schemas"]["AIContentInputResponseContent"] | components["schemas"]["AIContentToolApprovalRequestContent"] | components["schemas"]["AIContentToolApprovalResponseContent"] | components["schemas"]["AIContentMcpServerToolCallContent"] | components["schemas"]["AIContentMcpServerToolResultContent"] | components["schemas"]["AIContentImageGenerationToolCallContent"] | components["schemas"]["AIContentImageGenerationToolResultContent"] | components["schemas"]["AIContentCodeInterpreterToolCallContent"] | components["schemas"]["AIContentCodeInterpreterToolResultContent"] | components["schemas"]["AIContentWebSearchToolCallContent"] | components["schemas"]["AIContentWebSearchToolResultContent"] | components["schemas"]["AIContentBase"];
         AIContentBase: {
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentCodeInterpreterToolCallContent: {
             /** @enum {string} */
@@ -3855,7 +3861,9 @@ export interface components {
             outputs?: null | components["schemas"]["AIContent"][];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentDataContent: {
             /** @enum {string} */
@@ -3864,7 +3872,9 @@ export interface components {
             uri: string;
             name?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentErrorContent: {
             /** @enum {string} */
@@ -3873,17 +3883,23 @@ export interface components {
             errorCode?: null | string;
             details?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentFunctionCallContent: {
             /** @enum {string} */
             $type: "functionCall";
             name: string;
-            arguments?: null | Record<string, never>;
+            arguments?: null | {
+                [key: string]: unknown;
+            };
             informationalOnly?: boolean;
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentFunctionResultContent: {
             /** @enum {string} */
@@ -3891,7 +3907,9 @@ export interface components {
             result: unknown;
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentHostedFileContent: {
             /** @enum {string} */
@@ -3906,14 +3924,18 @@ export interface components {
             purpose?: null | string;
             scope?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentHostedVectorStoreContent: {
             /** @enum {string} */
             $type: "hostedVectorStore";
             vectorStoreId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentImageGenerationToolCallContent: {
             /** @enum {string} */
@@ -3928,21 +3950,27 @@ export interface components {
             outputs?: null | components["schemas"]["AIContent"][];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentInputRequestContent: {
             /** @enum {string} */
             $type: "inputRequest";
             requestId?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentInputResponseContent: {
             /** @enum {string} */
             $type: "inputResponse";
             requestId?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentMcpServerToolCallContent: {
             /** @enum {string} */
@@ -3960,14 +3988,18 @@ export interface components {
             outputs?: null | components["schemas"]["AIContent"][];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentTextContent: {
             /** @enum {string} */
             $type: "text";
             text: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentTextReasoningContent: {
             /** @enum {string} */
@@ -3975,7 +4007,9 @@ export interface components {
             text: null | string;
             protectedData?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentToolApprovalRequestContent: {
             /** @enum {string} */
@@ -3984,7 +4018,9 @@ export interface components {
             requiresConfirmation?: boolean;
             requestId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentToolApprovalResponseContent: {
             /** @enum {string} */
@@ -3994,21 +4030,27 @@ export interface components {
             reason?: null | string;
             requestId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentToolCallContent: {
             /** @enum {string} */
             $type: "toolCall";
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentToolResultContent: {
             /** @enum {string} */
             $type: "toolResult";
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentUriContent: {
             /** @enum {string} */
@@ -4017,14 +4059,18 @@ export interface components {
             uri: string;
             mediaType?: null | string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentUsageContent: {
             /** @enum {string} */
             $type: "usage";
             details: components["schemas"]["UsageDetails"];
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AIContentWebSearchToolCallContent: {
             /** @enum {string} */
@@ -4040,7 +4086,9 @@ export interface components {
             outputs?: null | components["schemas"]["AIContent"][];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         AnnotatedRegion: Record<string, never>;
         /** @description The request body for creating an API key. */
@@ -4345,7 +4393,9 @@ export interface components {
             role?: components["schemas"]["ChatRole"];
             contents?: null | components["schemas"]["AIContent"][];
             messageId?: null | string;
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         /** @description The message of an answer. */
         ChatMessagePayload: {
@@ -8759,7 +8809,9 @@ export interface components {
             inputs?: null | components["schemas"]["AIContent"][];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         ToolCallContentFunctionCallContent: {
             /** @enum {string} */
@@ -8776,17 +8828,23 @@ export interface components {
             $type: "imageGenerationToolCall";
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         ToolCallContentMcpServerToolCallContent: {
             /** @enum {string} */
             $type: "mcpServerToolCall";
             name: string;
             serverName: null | string;
-            arguments?: null | Record<string, never>;
+            arguments?: null | {
+                [key: string]: unknown;
+            };
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         ToolCallContentWebSearchToolCallContent: {
             /** @enum {string} */
@@ -8794,7 +8852,9 @@ export interface components {
             queries?: null | string[];
             callId: string;
             annotations?: null | components["schemas"]["AIAnnotation"][];
-            additionalProperties?: null | Record<string, never>;
+            additionalProperties?: null | {
+                [key: string]: unknown;
+            };
         };
         /**
          * @description A non-token measurement and its cost: one tool call's, or one item a
@@ -16819,6 +16879,15 @@ export interface operations {
                     "application/json": components["schemas"]["OpenAIErrorEnvelope"];
                 };
             };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIErrorEnvelope"];
+                };
+            };
             /** @description Bad Gateway */
             502: {
                 headers: {
@@ -16909,6 +16978,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
                 headers: {
                     [name: string]: unknown;
                 };
