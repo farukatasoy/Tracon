@@ -9,7 +9,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
 /// With tool payloads off, the closing event of a waiting workflow still names its requests (two ids, no content), and the
-/// closing event of an agent run that waits for a tool approval still carries nothing.
+/// closing event of a root agent run that waits for a tool approval still carries nothing.
 /// </summary>
 /// <remarks>
 /// The same event type closes both waits, so the exemption cannot be by type: an agent's payload names a tool and can

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace Tracon;
@@ -17,7 +18,8 @@ namespace Tracon;
 /// A step whose approval WAS answered is left as it is: the answer continued on a new run, and an answered run stays in the
 /// state it closed with. A run can hold both - two agents of a concurrent workflow ask at once and one of them is answered -
 /// so each step is matched to its own request: the step's closing event names the tool call's request id, and the
-/// workflow's request id ends with it. A step that cannot be matched is left alone.
+/// workflow's request id ends with it. A step that cannot be matched is left alone. The event names that id with
+/// <c>RecordToolPayloads</c> off too.
 /// </para>
 /// <para>
 /// The steps are read through the ambient tenant: the caller opens the run's tenant first
@@ -102,29 +104,46 @@ internal static class WorkflowWaitingSteps
     {
         await foreach (var runEvent in runs.ReadEventsAsync(stepId, 0, cancellationToken).ConfigureAwait(false))
         {
-            if (runEvent.Type != RunEventType.RunAwaitingInput || runEvent.Payload is not { Length: > 0 } payload)
+            if (runEvent.Type == RunEventType.RunAwaitingInput &&
+                runEvent.Payload is { Length: > 0 } payload &&
+                Names(payload, unansweredRequestIds))
             {
-                continue;
+                return true;
             }
+        }
 
-            try
+        return false;
+    }
+
+    /// <summary>Reports whether a closing payload names one of the requests.</summary>
+    /// <remarks>
+    /// The payload is cut at <c>MaxPayloadLength</c> like any other, and what a presenter resolved can take it past
+    /// that, so it is not read as one document: it is read token by token up to the cut. Each entry writes its
+    /// <c>requestId</c> first, and an id the cut split is not read.
+    /// </remarks>
+    private static bool Names(string payload, List<string> unansweredRequestIds)
+    {
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(payload), isFinalBlock: false, state: default);
+        var atRequestId = false;
+
+        try
+        {
+            while (reader.Read())
             {
-                using var document = JsonDocument.Parse(payload);
-
-                foreach (var item in document.RootElement.EnumerateArray())
+                if (atRequestId &&
+                    reader.TokenType == JsonTokenType.String &&
+                    reader.GetString() is { Length: > 0 } toolRequestId &&
+                    unansweredRequestIds.Exists(unanswered => unanswered.EndsWith(":" + toolRequestId, StringComparison.Ordinal)))
                 {
-                    if (item.TryGetProperty("requestId", out var id) &&
-                        id.GetString() is { Length: > 0 } toolRequestId &&
-                        unansweredRequestIds.Exists(unanswered => unanswered.EndsWith(":" + toolRequestId, StringComparison.Ordinal)))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
+
+                atRequestId = reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("requestId"u8);
             }
-            catch (Exception exception) when (exception is JsonException or InvalidOperationException)
-            {
-                // A closing event this reader cannot read names no request: the step is left as it is.
-            }
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            // The cut can land between tokens. What cannot be read names no request: the step is left as it is.
         }
 
         return false;

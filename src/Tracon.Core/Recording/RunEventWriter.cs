@@ -244,6 +244,9 @@ public sealed partial class RunEventWriter
     /// </summary>
     public bool IsDisabled => Volatile.Read(ref _disabled) != 0;
 
+    /// <summary>Gets whether <c>RecordToolPayloads</c> is on, so event payloads are written.</summary>
+    internal bool RecordsToolPayloads => _options.RecordToolPayloads;
+
     /// <summary>Gets the number of events written.</summary>
     public long EventCount => Interlocked.Read(ref _sequence);
 

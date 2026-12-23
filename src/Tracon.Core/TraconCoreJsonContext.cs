@@ -46,6 +46,9 @@ namespace Tracon;
 // with RunStatus.AwaitingApproval.
 [JsonSerializable(typeof(IReadOnlyList<PendingToolApprovalEventItem>))]
 
+// The same event of a workflow step that waits, with tool payloads off: ids only.
+[JsonSerializable(typeof(IReadOnlyList<PendingToolApprovalIdEventItem>))]
+
 // The RunAwaitingInput run-event payload for a root run closing
 // with RunStatus.AwaitingInput because a tool asked for user input.
 [JsonSerializable(typeof(IReadOnlyList<PendingToolInputEventItem>))]

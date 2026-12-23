@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -358,8 +359,15 @@ public sealed class WorkflowToolApprovalPatternTests
         resumed.Status.ShouldBe(RunStatus.Completed, resumed.Error?.Message);
     }
 
-    [Fact]
-    public async Task A_request_nobody_answers_runs_out_of_time_and_the_step_that_waited_fails_with_the_workflow()
+    // The step is matched to its request by the id its closing event names, so both ends of a workflow that waits are
+    // measured with tool payloads off, and with a payload a presenter's sentence takes past MaxPayloadLength.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 10_000)]
+    public async Task A_request_nobody_answers_runs_out_of_time_and_the_step_that_waited_fails_with_the_workflow(
+        bool recordToolPayloads,
+        int presentedCharacters)
     {
         // A step left AwaitingApproval for good would show an approval that
         // nothing can answer any more.
@@ -380,7 +388,12 @@ public sealed class WorkflowToolApprovalPatternTests
                         "timed-approval", [services.GetWorkflowAgent("timed-approval", Agent)]),
                     options => options.RequestTimeout = limit);
             },
-            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+            configureServices: services =>
+            {
+                services.AddSingleton<TimeProvider>(clock);
+                Recording(services, recordToolPayloads);
+                Presenting(services, presentedCharacters);
+            });
 
         var waiting = await RunToApprovalAsync(host, "timed-approval");
 
@@ -402,8 +415,89 @@ public sealed class WorkflowToolApprovalPatternTests
         calls[0].ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 10_000)]
+    public async Task A_canceled_workflow_cancels_the_step_that_waited_for_an_approval(
+        bool recordToolPayloads,
+        int presentedCharacters)
+    {
+        var calls = new int[1];
+
+        await using var host = await TraconTestHost.StartAsync(
+            builder =>
+            {
+                builder.AddModelProvider(PricedProvider().CallsTool(Tool, new { orderId = "ORD-7" }).EchoesLastToolResult());
+                builder.AddAgent(WriterAgent(format: null, Tool));
+                AddApprovalTool(builder, Tool, calls);
+                builder.UseWorkflows();
+            },
+            configureServices: services =>
+            {
+                Recording(services, recordToolPayloads);
+                Presenting(services, presentedCharacters);
+            });
+
+        await SaveAsync(host, "canceled-approval", WorkflowKind.Sequential, [Agent]);
+
+        var waiting = await RunToApprovalAsync(host, "canceled-approval");
+
+        (await StepRowsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(RunStatus.AwaitingApproval);
+
+        (await RunCancellationServiceTests.CancelAsync(host, waiting.Run.Id)).Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+
+        (await StepRowsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(RunStatus.Canceled);
+        calls[0].ShouldBe(0);
+    }
+
     [Fact]
-    public async Task A_run_with_one_answered_and_one_unanswered_approval_closes_only_the_step_nobody_answered()
+    public async Task With_tool_payloads_off_the_step_that_waits_names_its_call_by_id_and_nothing_else()
+    {
+        // The id is what closes the step later. The tool's name and what a presenter reads from its arguments stay out.
+        const string presented = "Cancels the order of Ada Lovelace.";
+
+        await using var host = await TraconTestHost.StartAsync(
+            builder =>
+            {
+                builder.AddModelProvider(PricedProvider().CallsTool(Tool, new { orderId = "ORD-7" }).EchoesLastToolResult());
+                builder.AddAgent(WriterAgent(format: null, Tool));
+                AddApprovalTool(builder, Tool, new int[1]);
+                builder.UseWorkflows();
+            },
+            configureServices: services =>
+            {
+                services.AddSingleton<IToolApprovalPresenter>(new SentencePresenter(presented));
+                Recording(services, recordToolPayloads: false);
+            });
+
+        using (var saved = await host.Client.PutAsJsonAsync(
+                   "/tracon/api/workflows/ids-only",
+                   new WorkflowSaveRequest { Kind = WorkflowKind.Sequential, AgentNames = [Agent] }))
+        {
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        }
+
+        var waiting = await RunToApprovalAsync(host, "ids-only");
+        var step = (await StepRowsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem();
+
+        var closing = (await OutputTruncationTests.EventsAsync(host, step.Id))
+            .Single(static e => e.Type == RunEventType.RunAwaitingInput);
+
+        using var payload = JsonDocument.Parse(closing.Payload.ShouldNotBeNull());
+
+        var item = payload.RootElement.EnumerateArray().ShouldHaveSingleItem();
+
+        item.EnumerateObject().Select(static property => property.Name).ShouldBe(["requestId"]);
+        closing.Payload.ShouldNotContain(Tool, Case.Sensitive);
+        closing.Payload.ShouldNotContain(presented, Case.Sensitive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_with_one_answered_and_one_unanswered_approval_closes_only_the_step_nobody_answered(
+        bool recordToolPayloads)
     {
         // The answered step stays as it closed: its answer continued on a new run and the tool ran. The step whose
         // request ran out closes with the workflow. Closing both would show a step as failed that did its work.
@@ -441,7 +535,11 @@ public sealed class WorkflowToolApprovalPatternTests
                         [services.GetWorkflowAgent("timed-both", Agent), services.GetWorkflowAgent("timed-both", "editor")]),
                     options => options.RequestTimeout = limit);
             },
-            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+            configureServices: services =>
+            {
+                services.AddSingleton<TimeProvider>(clock);
+                Recording(services, recordToolPayloads);
+            });
 
         var waiting = await RunToApprovalAsync(host, "timed-both");
 
@@ -697,6 +795,23 @@ public sealed class WorkflowToolApprovalPatternTests
             });
 
         saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+    }
+
+    private static void Recording(IServiceCollection services, bool recordToolPayloads)
+        => services.Configure<TraconOptions>(options => options.RunRecording.RecordToolPayloads = recordToolPayloads);
+
+    private static void Presenting(IServiceCollection services, int characters)
+    {
+        if (characters > 0)
+        {
+            services.AddSingleton<IToolApprovalPresenter>(new SentencePresenter(new string('a', characters)));
+        }
+    }
+
+    private sealed class SentencePresenter(string message) : IToolApprovalPresenter
+    {
+        public ValueTask<ToolApprovalPresentation?> PresentAsync(ToolApprovalContext context, CancellationToken cancellationToken = default)
+            => new(new ToolApprovalPresentation { Message = message });
     }
 
     private static Task<TraconTestHost> StartTwoAgentsAsync(int[] cancels, int[] refunds)

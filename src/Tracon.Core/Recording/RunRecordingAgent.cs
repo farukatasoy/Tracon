@@ -261,13 +261,16 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 await PublishPendingToolInputAsync(scope, session, options, PendingToolInputs(start.Scope), SkippedCalls(response.Messages), cancellationToken)
                     .ConfigureAwait(false);
 
+                var closing = AwaitingApprovalClosing(start.Scope, scope.Writer, pendingRequests, presentations);
+
                 await CompleteAsync(
                     scope,
                     RunStatus.AwaitingApproval,
                     usage,
                     null,
                     cancellationToken,
-                    closingEventPayload: BuildAwaitingApprovalPayload(pendingRequests, presentations))
+                    closingEventPayload: closing.Payload,
+                    closingPayloadHoldsIdsOnly: closing.HoldsIdsOnly)
                     .ConfigureAwait(false);
 
                 return response;
@@ -604,6 +607,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                         : RunStatus.Completed;
 
             string? closingPayload = null;
+            var closingPayloadHoldsIdsOnly = false;
 
             if (streamingStatus == RunStatus.AwaitingApproval)
             {
@@ -612,7 +616,8 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 var presentations = await ResolvePresentationsAsync(pendingRequests, scope, cancellationToken)
                     .ConfigureAwait(false);
 
-                closingPayload = BuildAwaitingApprovalPayload(pendingRequests, presentations);
+                (closingPayload, closingPayloadHoldsIdsOnly) =
+                    AwaitingApprovalClosing(start.Scope, scope.Writer, pendingRequests, presentations);
 
                 await InvokeBeforePendingApprovalAsync(options, approvalMessages, presentations, cancellationToken)
                     .ConfigureAwait(false);
@@ -640,7 +645,8 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 ToRunUsage(usage),
                 pendingApproval is null ? null : ApprovalError(pendingApproval),
                 cancellationToken,
-                closingEventPayload: closingPayload).ConfigureAwait(false);
+                closingEventPayload: closingPayload,
+                closingPayloadHoldsIdsOnly: closingPayloadHoldsIdsOnly).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
         {

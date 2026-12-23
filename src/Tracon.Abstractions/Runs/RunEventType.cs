@@ -28,7 +28,8 @@ namespace Tracon;
 /// human request can be read from, <see cref="RunAwaitingInput"/> of a waiting
 /// <em>workflow</em>, whose payload names its requests by id and port and nothing
 /// they ask (the same event of an agent run that waits for an approval or an input
-/// follows the option, because it names tools), <see cref="WorkflowResponseApplied"/>, which
+/// follows the option, because it names tools; an agent step of a workflow that waits for a
+/// tool approval then keeps its request ids alone), <see cref="WorkflowResponseApplied"/>, which
 /// is the only link from an answer's run back to the run it answered,
 /// <see cref="LoopIterationCompleted"/>, whose payload is counters, flags and criterion kinds (never
 /// the feedback text) and is what a client reads to tell which iteration just ended and whether another
@@ -187,6 +188,12 @@ public enum RunEventType
     /// <c>message</c> from <see cref="ToolApprovalPresentation"/>. It never carries the
     /// call's raw arguments; those are read from <see cref="PendingApproval.Arguments"/>
     /// or from the <c>ToolApprovalRequestContent</c> already present in the response.
+    /// </para>
+    /// <para>
+    /// An agent step of a workflow closes the same way when its workflow waits for the approval. With
+    /// <c>TraconRunRecordingOptions.RecordToolPayloads</c> off its <c>Payload</c> is still written and names the
+    /// <c>requestId</c> of each call, nothing else: the step is closed by that id when the workflow ends with the
+    /// request unanswered.
     /// </para>
     /// <para>
     /// For a root agent run closing with <see cref="RunStatus.AwaitingInput"/> because an MCP server

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
+  What to do:
+  - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.
+
 - **A workflow run says when the answer of one of its agent steps is cut off or filtered.** A step whose model stopped at its output token limit or its context window, or whose text the provider's content filter stopped, said so in the step's own run only: the workflow completed, and nothing in its run or its stream said that an answer was incomplete. The workflow run now writes a `Custom` event of type `tracon.workflow.step-incomplete` (`RunEventCustomTypes.WorkflowStepIncomplete`) with `executorId` and `reason` (`output_limit`, `context_window` or `content_filter`), for the agents of a pattern and for the agent steps of a node list or a graph built in code. The workflow stream sends it as an `event` frame, and the console names the step on the run's transcript. The workflow does not fail because of it.
   What to do:
   - Nothing. A client that reads the first `Custom` event of a workflow run as its own must select by `customType`.

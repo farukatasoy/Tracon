@@ -302,7 +302,9 @@ public sealed partial class RunEventWriter
             //
             // The closing event of a waiting workflow names its requests by id and port, never their content, and is
             // marked so by the runner (RunEventDraft.PayloadHoldsIdsOnly). The same event type also closes an agent run
-            // that waits, whose payload names tools: the exemption is the mark, never the type.
+            // that waits, whose payload names tools: the exemption is the mark, never the type. A workflow step that
+            // waits for a tool approval is marked too, for a payload of request ids alone: it is closed by that id
+            // (WorkflowWaitingSteps).
             //
             // A reserved type is exempt only when it is named in
             // KeepsPayloadWithPayloadsOff. The two content notices carry

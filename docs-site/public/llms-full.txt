@@ -7562,7 +7562,9 @@ public sealed class AnswerOnRequest(IServiceScopeFactory scopes) : IRunEventSink
 
 The payload holds ids only, so it is written with `Tracon:RunRecording:RecordToolPayloads` off too.
 (The same event of an agent run that waits for an approval or an input names tools, so it follows the
-option.) The payload is `null` when the requests could not be read; the pending list still has them.
+option. An agent step of a workflow that waits for a tool approval is the exception: with the option
+off its event keeps the `requestId` of each call and nothing else.) The payload is `null` when the
+requests could not be read; the pending list still has them.
 Read the requests under the event's own tenant: a run of another tenant is not found.
 
 `RecordToolPayloads` does not keep what a request asks out of the run record. The `WorkflowRequest`

@@ -33,8 +33,9 @@ public sealed partial class RunEventWriter
     /// </param>
     /// <param name="closingPayloadHoldsIdsOnly">
     /// Whether <paramref name="closingEventPayload"/> holds identifiers only, never content, so it is written with
-    /// <c>RecordToolPayloads</c> off. Only the workflow runner's list of the requests it waits on says so: an agent run's
-    /// pending approvals name tools and what a presenter resolved from their arguments, which the option keeps out.
+    /// <c>RecordToolPayloads</c> off. The workflow runner's list of the requests it waits on says so, and so do the
+    /// request ids of a workflow step that waits for a tool approval. An agent run's pending approvals otherwise name
+    /// tools and what a presenter resolved from their arguments, which the option keeps out.
     /// </param>
     /// <param name="beforeClosingSinkDispatch">
     /// Runs after the closing event and the closing state of the row are in the store and before the sinks hear the end:

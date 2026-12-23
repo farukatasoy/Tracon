@@ -139,6 +139,35 @@ public sealed class RunRecordingAgentOutcomeMatrixTests
         closingEvent.Payload.ShouldNotContain("entityName");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_waiting_workflow_step_names_only_its_request_id_with_tool_payloads_off_on_both_paths(bool streaming)
+    {
+        // The step is closed by this id when its workflow ends unanswered, so the option cannot take it away. The
+        // tool's name stays out, as it does for every other run that waits.
+        var approval = new ToolApprovalRequestContent(
+            "req-1",
+            new FunctionCallContent("call-1", "delete_order", new Dictionary<string, object?>(StringComparer.Ordinal)));
+
+        var client = streaming
+            ? new FakeChatClient(streamingUpdates: [new ChatResponseUpdate(ChatRole.Assistant, [approval])])
+            : new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, [approval])));
+
+        using var harness = new Harness();
+        var agent = harness.CreateAgent(client, new TraconRunRecordingOptions { RecordToolPayloads = false });
+
+        await Harness.RunAsync(agent, streaming, new TraconRunOptions { Depth = 1, SuspendsWorkflowOnApproval = true });
+
+        var run = await harness.SingleRunAsync();
+        run.Status.ShouldBe(RunStatus.AwaitingApproval);
+
+        var closingEvent = await harness.LastEventAsync(run.Id);
+
+        closingEvent.Type.ShouldBe(RunEventType.RunAwaitingInput);
+        closingEvent.Payload.ShouldBe("""[{"requestId":"req-1"}]""");
+    }
+
     private static FakeChatClient ContentFilteredClient(bool streaming)
     {
         if (streaming)
@@ -183,7 +212,7 @@ public sealed class RunRecordingAgentOutcomeMatrixTests
 
         public RunCancellationRegistry Registry { get; }
 
-        public RunRecordingAgent CreateAgent(IChatClient client)
+        public RunRecordingAgent CreateAgent(IChatClient client, TraconRunRecordingOptions? recording = null)
         {
             var compiler = new AgentDefinitionCompiler(
                 TestData.Providers(new FakeModelProvider(client)),
@@ -193,17 +222,17 @@ public sealed class RunRecordingAgentOutcomeMatrixTests
                 compiler.Compile(TestData.Definition()),
                 Store,
                 new FixedTenantContext(),
-                new TraconRunRecordingOptions(),
+                recording ?? new TraconRunRecordingOptions(),
                 NullLogger<RunRecordingAgent>.Instance,
                 traceCollector: _traceCollector,
                 cancellationRegistry: Registry);
         }
 
-        public static async Task RunAsync(RunRecordingAgent agent, bool streaming)
+        public static async Task RunAsync(RunRecordingAgent agent, bool streaming, TraconRunOptions? options = null)
         {
             if (streaming)
             {
-                await foreach (var _ in agent.RunStreamingAsync("hello"))
+                await foreach (var _ in agent.RunStreamingAsync("hello", options: options))
                 {
                     // Frames are drained; only the terminal record matters here.
                 }
@@ -211,7 +240,7 @@ public sealed class RunRecordingAgentOutcomeMatrixTests
                 return;
             }
 
-            await agent.RunAsync("hello");
+            await agent.RunAsync("hello", options: options);
         }
 
         public async Task<RunRecord> SingleRunAsync()

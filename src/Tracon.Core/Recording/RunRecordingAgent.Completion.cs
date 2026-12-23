@@ -68,6 +68,29 @@ public sealed partial class RunRecordingAgent
     private static readonly IReadOnlyDictionary<string, ToolApprovalPresentation?> EmptyPresentations =
         new Dictionary<string, ToolApprovalPresentation?>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Builds the closing payload of a run that ends by requesting approval, and says whether it holds ids only.
+    /// </summary>
+    /// <remarks>
+    /// The payload follows <c>RecordToolPayloads</c>, with one exception. A workflow step is closed later by the
+    /// request id its closing event names (<see cref="WorkflowWaitingSteps"/>), when its workflow ends with the
+    /// request unanswered. With the option off the step therefore still names its ids, and nothing else.
+    /// </remarks>
+    private static (string Payload, bool HoldsIdsOnly) AwaitingApprovalClosing(
+        AgentRunScope scope,
+        RunEventWriter writer,
+        IReadOnlyList<ToolApprovalRequestContent> requests,
+        IReadOnlyDictionary<string, ToolApprovalPresentation?> presentations)
+        => scope.SuspendsWorkflowOnApproval && !writer.RecordsToolPayloads
+            ? (BuildAwaitingApprovalIdsPayload(requests), true)
+            : (BuildAwaitingApprovalPayload(requests, presentations), false);
+
+    private static string BuildAwaitingApprovalIdsPayload(IReadOnlyList<ToolApprovalRequestContent> requests)
+        => JsonSerializer.Serialize(
+            (IReadOnlyList<PendingToolApprovalIdEventItem>)[.. requests.Select(static request =>
+                new PendingToolApprovalIdEventItem { RequestId = request.RequestId })],
+            TraconCoreJsonContext.Default.IReadOnlyListPendingToolApprovalIdEventItem);
+
     /// <summary>Builds the <see cref="RunEventType.RunAwaitingInput"/> closing event's <c>Payload</c>.</summary>
     private static string BuildAwaitingApprovalPayload(
         IReadOnlyList<ToolApprovalRequestContent> requests,
@@ -199,7 +222,8 @@ public sealed partial class RunRecordingAgent
         RunUsage? usage,
         RunError? error,
         CancellationToken cancellationToken,
-        string? closingEventPayload = null)
+        string? closingEventPayload = null,
+        bool closingPayloadHoldsIdsOnly = false)
     {
         // 🚨 The classifier is called ONLY when there is an error: on a successful run
         // (error is null) it never fires on the hot path.
@@ -307,6 +331,7 @@ public sealed partial class RunRecordingAgent
             modelId: fallbackUsed?.Model,
             modelProvider: fallbackUsed?.Provider,
             closingEventPayload: closingEventPayload,
+            closingPayloadHoldsIdsOnly: closingPayloadHoldsIdsOnly,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // 🚨 The budget is NOT recorded here (was: `scope.Budget?.RecordUsage(...)`).
