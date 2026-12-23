@@ -67,6 +67,10 @@ const dist = resolve(here, '../dist');
 // concepts/data-subject-rights; the old heading keeps a summary that points there. It weighs 56 711 B here and the new
 // page 39 396 B.
 //
+// 2026-12-23: ui (59 487 B here, 13 B under the ceiling, after the merged work added the knowledge, privacy and tenant
+// screens) moved what its agent and workflow editors do, with their limits, to guides/console-editors; each old heading
+// keeps a summary that points there. It weighs 55 031 B here and the new page 35 171 B.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

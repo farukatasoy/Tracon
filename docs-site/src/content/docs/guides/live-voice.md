@@ -1,6 +1,6 @@
 ---
 title: Provider-hosted live voice
-description: Let the provider host a full-duplex spoken conversation over WebRTC while Tracon creates the session, applies its gates, and turns delegations into runs.
+description: Let the provider host full-duplex voice over WebRTC while Tracon creates the session, applies its gates, and turns delegations into runs.
 ---
 
 Some providers now host the whole spoken conversation themselves: the model listens,

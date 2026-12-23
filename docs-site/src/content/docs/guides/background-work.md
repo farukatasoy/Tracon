@@ -1,6 +1,6 @@
 ---
 title: Background work
-description: Queue agent and workflow runs, set lanes and limits, operate workers, and understand leasing, retries, cancellation, and multi-instance behavior.
+description: Queue agent and workflow runs, set lanes and limits, operate workers, and understand leasing, retries, cancellation and scale-out.
 ---
 
 Tracon can move a run out of the request path or create work from a

@@ -1,6 +1,6 @@
 ---
 title: Read contract views
-description: Query Tracon's run data directly with your own SQL or an EF Core keyless entity, through a versioned, read-only view instead of the internal tables.
+description: Query run data with your own SQL or an EF Core keyless entity, through a versioned, read-only view instead of the internal tables.
 slug: reference/read-views
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Build diagnostics
-description: What each TRC build diagnostic means, how to fix it or silence it, and how the same build writes the agent map that teaches a coding agent about Tracon.
+description: What each TRC build diagnostic means, how to fix or silence it, and how the same build writes the agent map that teaches coding agents Tracon.
 slug: guides/build-diagnostics
 ---
 
