@@ -100,7 +100,10 @@ export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = fa
     render: (params) => <ExperimentDetailScreen name={params['name'] ?? ''} meta={meta} />,
   },
   { pattern: 'runs', render: () => <RunsScreen /> },
-  { pattern: 'runs/:id', render: (params) => <RunDetailScreen id={params['id'] ?? ''} /> },
+  {
+    pattern: 'runs/:id',
+    render: (params) => <RunDetailScreen id={params['id'] ?? ''} canOperate={meta.roles.canOperate} />,
+  },
   { pattern: 'tools', render: () => <ToolsScreen /> },
   { pattern: 'models', render: () => <ModelsScreen /> },
   { pattern: 'mcp', render: () => <McpScreen meta={meta} /> },

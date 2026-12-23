@@ -510,6 +510,94 @@ public sealed class WorkflowTests(BrowserFixture browsers)
         await Expect(card).ToHaveCountAsync(0);
     }
 
+    /// <summary>
+    /// A workflow run that failed at its second step is repaired and resumed from its own run page.
+    /// </summary>
+    /// <remarks>
+    /// The whole path crosses the console's queued resume with its two headers, the job worker, the checkpoint the
+    /// first step wrote, and the run page the answer sends the operator to. The first step's call count is what says a
+    /// finished step did not run again.
+    /// </remarks>
+    [Fact]
+    public async Task A_failed_workflow_run_is_resumed_from_its_run_page_without_repeating_a_finished_step()
+    {
+        var collected = 0;
+        var broken = true;
+
+        await using var host = await UiHost.StartAsync(configureTracon: tracon => tracon
+            .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
+                "collect",
+                _ => (messages, _, _) =>
+                {
+                    Interlocked.Increment(ref collected);
+
+                    return ValueTask.FromResult(messages);
+                })
+            .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
+                "publish",
+                _ => (messages, _, _) => Volatile.Read(ref broken)
+                    ? throw new InvalidOperationException("The publish target is unreachable.")
+                    : ValueTask.FromResult(new List<ChatMessage>([new ChatMessage(ChatRole.Assistant, "published")]))));
+        await using var session = await Session.OpenAsync(browsers, host);
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+
+        using (var saved = await api.PutAsJsonAsync("api/workflows/release", new
+        {
+            kind = "Sequential",
+            nodes = new[]
+            {
+                new { name = "collect", kind = "Function" },
+                new { name = "publish", kind = "Function" },
+            },
+        }))
+        {
+            saved.EnsureSuccessStatusCode();
+        }
+
+        string failed;
+
+        using (var run = await api.PostAsJsonAsync("api/workflows/release/run", new { message = "release 7" }))
+        {
+            run.EnsureSuccessStatusCode();
+            failed = ReadRunId(await run.Content.ReadAsStringAsync());
+        }
+
+        var source = await api.GetFromJsonAsync<JsonElement>($"api/runs/{failed}");
+        source.GetProperty("status").GetString().ShouldBe("Failed");
+
+        // Repaired: the same definition now gets through its second step.
+        Volatile.Write(ref broken, false);
+
+        await session.Page.GotoAsync($"{host.UiAddress}/runs/{failed}");
+        await session.Page.GetByTestId("resume-run").ClickAsync();
+        await session.Page.GetByTestId("confirm-accept").ClickAsync();
+
+        // The answer names the NEW run and the screen goes there.
+        await Expect(session.Page).ToHaveURLAsync(new Regex(
+            $"/runs/(?!{failed})[0-9a-f-]{{36}}$",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(1)));
+
+        var resumed = new Uri(session.Page.Url).Segments[^1];
+
+        var continuation = await WaitUntil.ValueAsync(
+            async () => await api.GetFromJsonAsync<JsonElement>($"api/runs/{resumed}"),
+            static found => found.GetProperty("status").GetString() is "Completed" or "Failed" or "Canceled",
+            timeout: TimeSpan.FromSeconds(30));
+
+        continuation.GetProperty("status").GetString().ShouldBe("Completed");
+        continuation.GetProperty("continuedFromRunId").GetString().ShouldBe(failed);
+
+        // The run page follows the queued run to its end by itself.
+        await Expect(session.Page.GetByText("completed", new() { Exact = true }).First).ToBeVisibleAsync();
+
+        var after = await api.GetFromJsonAsync<JsonElement>($"api/runs/{failed}");
+
+        after.GetProperty("status").GetString().ShouldBe("Failed");
+        after.GetProperty("completedAt").GetString().ShouldBe(source.GetProperty("completedAt").GetString());
+        Volatile.Read(ref collected).ShouldBe(1);
+    }
+
     [Fact]
     public async Task Pending_run_appears_with_distinct_status_in_Runs_list()
     {

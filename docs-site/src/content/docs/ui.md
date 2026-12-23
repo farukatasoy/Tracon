@@ -278,6 +278,21 @@ A run that continues one interrupted by a process crash names the run it continu
 right next to the session and parent-run links, as a clickable id that opens the
 source run.
 
+A workflow run that ended **failed** or **canceled** has a **Resume** panel for a caller
+with the Operator role. **Resume** continues from the run's latest checkpoint;
+**Resume from another point** lists its checkpoints, newest first, and, for a stored
+workflow, lets you pick another definition version — a version whose graph differs from
+the checkpoint's fails the new run. The confirmation says that the steps after the
+checkpoint run again, so a tool's side effect can happen a second time. The resume is
+[queued](/concepts/workflows/#checkpoints): the screen opens the new run and follows it, and
+the old run keeps its record. A double click or a retried confirmation starts one run.
+The panel only resumes this way, so on a host with `Tracon:AsyncRun:Enabled` or
+`Tracon:Idempotency:Enabled` set to `false` every resume from the console is refused with
+`501`, and the panel shows the server's answer.
+A run that wrote no checkpoint, or whose checkpoints retention removed, says so instead of
+offering the button. A resumed run that failed again before it finished a step has none of
+its own: its panel links to the run it continued, which is the one to resume.
+
 When an active agent run belongs to a definition with **Allow injecting user messages**
 enabled (under **Context** in the agent editor), the run detail screen shows a
 **Steer running turn** box and lists recorded injections with their status badge
@@ -438,6 +453,9 @@ already answered with a different answer (see
 does not fit the request — a `Json` request's text that does not read into the port's
 type, for example — is refused before anything runs, and the screen shows the server's
 reason.
+
+A run that failed or was canceled is not answered but resumed, from its own run page
+(see [Runs](#runs)).
 
 The editor's **One answer per request** switch sets that mode for a stored workflow, and
 the version comparison lists it as *Answers per request*. A run started by an answer shows

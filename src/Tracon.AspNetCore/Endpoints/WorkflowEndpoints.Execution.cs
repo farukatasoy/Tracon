@@ -167,7 +167,7 @@ internal static partial class WorkflowEndpoints
             runId);
     }
 
-    private static async Task<Results<Ok<IReadOnlyList<WorkflowCheckpointRecord>>, ProblemHttpResult>>
+    private static async Task<Results<Ok<IReadOnlyList<WorkflowCheckpointSummary>>, ProblemHttpResult>>
         ListCheckpointsAsync(
             Guid runId,
             [FromServices] IWorkflowCheckpointStore checkpoints,
@@ -187,7 +187,7 @@ internal static partial class WorkflowEndpoints
             return RunNotFound(runId);
         }
 
-        // A checkpoint carries the workflow's own state, so reading the list is
+        // A checkpoint is a point of the run's own execution, so reading the list is
         // reading the run.
         if (await RunAuthorizationGate
                 .CheckRunResourceAsync(
@@ -202,7 +202,8 @@ internal static partial class WorkflowEndpoints
             .ListByRunAsync(tenants.TenantId, runId, cancellationToken)
             .ConfigureAwait(false);
 
-        return TypedResults.Ok(list);
+        return TypedResults.Ok<IReadOnlyList<WorkflowCheckpointSummary>>(
+            [.. list.Select(WorkflowCheckpointSummary.From)]);
     }
 
     private static async Task<IResult> ResumeAsync(

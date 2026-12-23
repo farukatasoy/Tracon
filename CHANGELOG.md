@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Breaking: the console resumes a failed or canceled workflow run, and the checkpoint list carries only what names a checkpoint.** The run page of a workflow run that ended `Failed` or `Canceled` offers an operator **Resume**: from its latest checkpoint, or from another checkpoint and definition version they pick. The resume is queued, carries an `Idempotency-Key`, asks first because the steps after the checkpoint run again, and opens the new run; the old run is not changed. `GET /api/workflows/runs/{runId}/checkpoints` now returns `checkpointId`, `parentCheckpointId`, `createdAt` and `stateMafVersion` for each checkpoint. It no longer sends `id`, `tenantId`, `sessionId`, `runId`, `stateSchemaVersion` or `state`; `state` was always an empty object, because the list never read the workflow's saved state. In both generated clients the type `WorkflowCheckpointRecord` is replaced by `WorkflowCheckpointSummary`. `IWorkflowCheckpointStore` and its `WorkflowCheckpointRecord` did not change.
+  What to do:
+  - **Breaking: if you read one of the removed fields from the checkpoint list, drop it; `checkpointId` is what a resume takes. If your code names the generated type `WorkflowCheckpointRecord`, rename it to `WorkflowCheckpointSummary`.**
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

@@ -861,7 +861,7 @@ export interface paths {
         };
         /**
          * Lists the checkpoints of a workflow run.
-         * @description Checkpoints are the points a run can be resumed from; each entry's id is what the resume endpoint takes. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint — checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.
+         * @description Checkpoints are the points a run can be resumed from, oldest first; an entry's 'checkpointId' is what the resume endpoint takes. The workflow's saved state is not returned: it is the workflow engine's own opaque payload. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint — checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.
          */
         get: operations["TraconListWorkflowCheckpoints"];
         put?: never;
@@ -9486,50 +9486,20 @@ export interface components {
             /** @description The description shown to the user. */
             message: string;
         };
-        /** @description Represents a single checkpoint of a workflow run. */
-        WorkflowCheckpointRecord: {
-            /**
-             * Format: uuid
-             * @description Gets the record identifier. A time-ordered UUID (v7).
-             */
-            id: string;
-            /** @description Gets the tenant the record belongs to. */
-            tenantId: string;
-            /**
-             * @description Gets the identifier of the run session. Microsoft Agent Framework
-             *     groups checkpoints under this value.
-             */
-            sessionId: string;
-            /**
-             * @description Gets the checkpoint identifier. The value belongs to Tracon, not
-             *     to Microsoft Agent Framework: `CreateAsync` generates it and
-             *     hands it back to MAF.
-             */
+        /** @description One checkpoint of a workflow run: a point the run can be resumed from. It carries no state. */
+        WorkflowCheckpointSummary: {
+            /** @description Identifier of the checkpoint. A resume and an answer take it as `checkpointId`. */
             checkpointId: string;
-            /** @description Gets the identifier of the previous checkpoint. `null` for the first checkpoint. */
+            /** @description Identifier of the checkpoint before this one, or `null` for the first one. */
             parentCheckpointId?: null | string;
             /**
-             * Format: uuid
-             * @description Gets the identifier of the run that produced this checkpoint.
-             *     `null` if no run was in progress when the checkpoint
-             *     was written.
-             */
-            runId?: null | string;
-            /**
              * Format: date-time
-             * @description Gets the creation time (UTC).
+             * @description When the checkpoint was written (UTC).
              */
             createdAt: string;
-            /** @description Gets the opaque run state. */
-            state: components["schemas"]["JsonElement"];
             /**
-             * Format: int32
-             * @description Gets the Tracon schema generation that wrote `State`.
-             */
-            stateSchemaVersion?: null | number | string;
-            /**
-             * @description Gets the Microsoft Agent Framework package version that produced
-             *     `State`.
+             * @description The Microsoft Agent Framework package version that wrote the checkpoint, or `null` for
+             *     a checkpoint that recorded none.
              */
             stateMafVersion?: null | string;
         };
@@ -10426,7 +10396,7 @@ export type WebhookDeliveryStatus = components['schemas']['WebhookDeliveryStatus
 export type WebhookSaveRequest = components['schemas']['WebhookSaveRequest'];
 export type WebhookSubscription = components['schemas']['WebhookSubscription'];
 export type WebhookTestResponse = components['schemas']['WebhookTestResponse'];
-export type WorkflowCheckpointRecord = components['schemas']['WorkflowCheckpointRecord'];
+export type WorkflowCheckpointSummary = components['schemas']['WorkflowCheckpointSummary'];
 export type WorkflowDefinition = components['schemas']['WorkflowDefinition'];
 export type WorkflowDescriptor = components['schemas']['WorkflowDescriptor'];
 export type WorkflowEdgeKind = components['schemas']['WorkflowEdgeKind'];
@@ -12337,7 +12307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkflowCheckpointRecord"][];
+                    "application/json": components["schemas"]["WorkflowCheckpointSummary"][];
                 };
             };
         };

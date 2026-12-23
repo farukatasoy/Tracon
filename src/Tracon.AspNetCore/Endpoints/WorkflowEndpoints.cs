@@ -284,8 +284,10 @@ internal static partial class WorkflowEndpoints
             .WithTags("Tracon", "Workflows")
             .WithSummary("Lists the checkpoints of a workflow run.")
             .WithDescription(
-                "Checkpoints are the points a run can be resumed from; each entry's id is what " +
-                "the resume endpoint takes. A run belonging to another tenant is reported as " +
+                "Checkpoints are the points a run can be resumed from, oldest first; an entry's " +
+                "'checkpointId' is what the resume endpoint takes. The workflow's saved state is not " +
+                "returned: it is the workflow engine's own opaque payload. " +
+                "A run belonging to another tenant is reported as " +
                 "404 rather than 403, so the API does not confirm that it exists. An empty list " +
                 "means the run wrote no checkpoint — checkpointing is a property of how the " +
                 "workflow was built, not something this endpoint can turn on. Checkpoints are " +

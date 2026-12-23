@@ -162,7 +162,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<VoiceSessionRecord>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<WebhookDelivery>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<WebhookSubscription>))]
-[JsonSerializable(typeof(System.Collections.Generic.ICollection<WorkflowCheckpointRecord>))]
+[JsonSerializable(typeof(System.Collections.Generic.ICollection<WorkflowCheckpointSummary>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<WorkflowDefinition>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<WorkflowDescriptor>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<WorkflowFunctionResponse>))]

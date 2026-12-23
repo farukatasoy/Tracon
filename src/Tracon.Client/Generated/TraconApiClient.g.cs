@@ -5708,11 +5708,11 @@ namespace Tracon.Client.Generated
         /// Lists the checkpoints of a workflow run.
         /// </summary>
         /// <remarks>
-        /// Checkpoints are the points a run can be resumed from; each entry's id is what the resume endpoint takes. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint — checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.
+        /// Checkpoints are the points a run can be resumed from, oldest first; an entry's 'checkpointId' is what the resume endpoint takes. The workflow's saved state is not returned: it is the workflow engine's own opaque payload. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint — checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
-        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<WorkflowCheckpointRecord>> TraconListWorkflowCheckpointsAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<WorkflowCheckpointSummary>> TraconListWorkflowCheckpointsAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
             if (runId == null)
                 throw new System.ArgumentNullException("runId");
@@ -5758,7 +5758,7 @@ namespace Tracon.Client.Generated
                         var status_ = (int)response_.StatusCode;
                         if (status_ == 200)
                         {
-                            var objectResponse_ = await ReadObjectResponseAsync<System.Collections.Generic.ICollection<WorkflowCheckpointRecord>>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            var objectResponse_ = await ReadObjectResponseAsync<System.Collections.Generic.ICollection<WorkflowCheckpointSummary>>(response_, headers_, cancellationToken).ConfigureAwait(false);
                             if (objectResponse_.Object == null)
                             {
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
@@ -32580,74 +32580,33 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
-    /// Represents a single checkpoint of a workflow run.
+    /// One checkpoint of a workflow run: a point the run can be resumed from. It carries no state.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
-    public partial class WorkflowCheckpointRecord
+    public partial class WorkflowCheckpointSummary
     {
 
         /// <summary>
-        /// Gets the record identifier. A time-ordered UUID (v7).
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("id")]
-        public System.Guid Id { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the tenant the record belongs to.
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("tenantId")]
-        public string TenantId { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the identifier of the run session. Microsoft Agent Framework
-        /// <br/>groups checkpoints under this value.
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("sessionId")]
-        public string SessionId { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the checkpoint identifier. The value belongs to Tracon, not
-        /// <br/>to Microsoft Agent Framework: `CreateAsync` generates it and
-        /// <br/>hands it back to MAF.
+        /// Identifier of the checkpoint. A resume and an answer take it as `checkpointId`.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("checkpointId")]
         public string CheckpointId { get; set; } = default!;
 
         /// <summary>
-        /// Gets the identifier of the previous checkpoint. `null` for the first checkpoint.
+        /// Identifier of the checkpoint before this one, or `null` for the first one.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("parentCheckpointId")]
         public string? ParentCheckpointId { get; set; } = default!;
 
         /// <summary>
-        /// Gets the identifier of the run that produced this checkpoint.
-        /// <br/>`null` if no run was in progress when the checkpoint
-        /// <br/>was written.
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("runId")]
-        public System.Guid? RunId { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the creation time (UTC).
+        /// When the checkpoint was written (UTC).
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("createdAt")]
         public System.DateTimeOffset CreatedAt { get; set; } = default!;
 
         /// <summary>
-        /// Gets the opaque run state.
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("state")]
-        public System.Text.Json.JsonElement State { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the Tracon schema generation that wrote `State`.
-        /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("stateSchemaVersion")]
-        public int? StateSchemaVersion { get; set; } = default!;
-
-        /// <summary>
-        /// Gets the Microsoft Agent Framework package version that produced
-        /// <br/>`State`.
+        /// The Microsoft Agent Framework package version that wrote the checkpoint, or `null` for
+        /// <br/>a checkpoint that recorded none.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("stateMafVersion")]
         public string? StateMafVersion { get; set; } = default!;

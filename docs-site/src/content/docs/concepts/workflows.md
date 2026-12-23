@@ -622,9 +622,13 @@ takes the labels of the run it continues when the caller has none of its own.
 
 A workflow writes checkpoints as it goes, controlled by
 `Tracon:Workflows:EnableCheckpointing` (default `true`).
-`GET /api/workflows/runs/{runId}/checkpoints` lists them and
+`GET /api/workflows/runs/{runId}/checkpoints` lists them, oldest first, each with its
+`checkpointId`, `parentCheckpointId`, `createdAt` and `stateMafVersion`; the saved state
+itself is not returned.
 `POST /api/workflows/runs/{runId}/resume` continues from one — omit the id to resume
-from the latest.
+from the latest. With `Prefer: respond-async` it is queued, and an `Idempotency-Key`
+makes a repeated request answer with the same new run. The
+[console](/ui/#runs) offers this on the page of a failed or canceled workflow run.
 
 Resuming opens a **new** run. The original is never rewritten, so the history stays two readable
 records, not one edited one. The new run
