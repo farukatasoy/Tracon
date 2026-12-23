@@ -763,11 +763,12 @@ public sealed class WorkflowResponseReleaseTests
         (await StatusOfAsync(host, head)).ShouldBe(RunStatus.Running, "the premise: the run was never closed");
         await CloseFromOutsideAsync(host, head, RunStatus.Failed);
 
-        var again = await QueueApprovalAsync(host, waiting);
-        await RunQueuedWorkAsync(host, again);
+        // Its run stopped and no job carries it, so a queued repeat has nothing to accept.
+        using var again = await QueuedWorkflowHarness.PostAsync(
+            host, $"/api/workflows/runs/{waiting.Run.Id}/respond", new { requestId = waiting.RequestId, approved = true });
 
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict, await again.Content.ReadAsStringAsync());
         calls[0].ShouldBe(1);
-        again.ShouldBe(head);
 
         using var released = await AbandonAsync(host, waiting.Run.Id, head);
 
@@ -832,6 +833,11 @@ public sealed class WorkflowResponseReleaseTests
                     static () => new StoppedProcessException(),
                     times: 1,
                     when: static arguments => arguments[0] is JobRecord { HandlerKey: JobHandlerKeys.WorkflowRun });
+                // A stopped process writes nothing more, so it cannot give the answer up either.
+                builder.Services.ThrowFrom<IWorkflowResponseStore>(
+                    nameof(IWorkflowResponseStore.AbandonAsync),
+                    static () => new StoppedProcessException(),
+                    times: 1);
                 builder.Services.ThrowFrom<IRunStore>(
                     nameof(IRunStore.CompleteRunAsync),
                     static () => new StoppedProcessException(),
@@ -854,6 +860,150 @@ public sealed class WorkflowResponseReleaseTests
         again.StatusCode.ShouldBe(HttpStatusCode.Conflict, await again.Content.ReadAsStringAsync());
         (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty("a missing job is not written for a tool call");
         calls[0].ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_queued_tool_approval_a_worker_runs_while_the_repeat_is_judged_is_not_run_again()
+    {
+        // The worker takes the job and runs it to its failure between the gate's first read of the job and its next read
+        // of the run.
+        var calls = new int[1];
+        var head = Guid.Empty;
+        var jobWasRead = false;
+        var raced = false;
+        TraconTestHost? started = null;
+        await using var host = await StartToolHostAsync(
+            calls,
+            static services => services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false),
+            builder =>
+            {
+                builder.Services.RunBefore<IJobStore>(
+                    nameof(IJobStore.GetAsync),
+                    () =>
+                    {
+                        jobWasRead = true;
+
+                        return Task.CompletedTask;
+                    },
+                    times: int.MaxValue,
+                    when: arguments => arguments[1] is Guid job && job == head);
+                builder.Services.RunBefore<IRunStore>(
+                    nameof(IRunStore.GetRunAsync),
+                    async () =>
+                    {
+                        raced = true;
+                        await QueuedWorkflowHarness.FinishWithWorkerAsync(started!, head);
+                    },
+                    when: arguments => jobWasRead && arguments[0] is Guid run && run == head);
+            });
+        started = host;
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, FailingApproval);
+        head = await QueueApprovalAsync(host, waiting);
+
+        var again = await QueueApprovalAsync(host, waiting);
+        await RunQueuedWorkAsync(host, again);
+
+        raced.ShouldBeTrue("the premise: the worker ran the job while the repeat was judged");
+        calls[0].ShouldBe(1);
+        again.ShouldBe(head);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_job_still_waits_is_not_released()
+    {
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            static services => services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var head = await QueueApprovalAsync(host, waiting);
+
+        using var refused = await AbandonAsync(host, waiting.Run.Id, head);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        calls[0].ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_job_could_not_be_written_can_be_given_again()
+    {
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            static services => services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false),
+            static builder => RefuseTheJobOnce(builder));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+
+        await Should.ThrowAsync<JobStoreAwayException>(async () => await QueueApprovalAsync(host, waiting));
+        var lost = (await RecordsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem();
+        lost.Status.ShouldBe(WorkflowResponseStatus.Abandoned, "no job was written, so no worker can have taken one");
+
+        var again = await QueueApprovalAsync(host, waiting);
+        await RunQueuedWorkAsync(host, again);
+
+        again.ShouldNotBe(lost.ResponseRunId);
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_job_could_not_be_written_or_read_back_stays_closed()
+    {
+        var away = false;
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            static services => services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false),
+            builder =>
+            {
+                // The queue goes away with the write it refuses, so the job cannot be read back either.
+                builder.Services.ThrowFrom<IJobStore>(
+                    nameof(IJobStore.EnqueueAsync),
+                    () =>
+                    {
+                        away = true;
+
+                        return new JobStoreAwayException();
+                    },
+                    times: 1,
+                    when: static arguments => arguments[0] is JobRecord { HandlerKey: JobHandlerKeys.WorkflowRun });
+                builder.Services.ThrowFrom<IJobStore>(
+                    nameof(IJobStore.GetAsync),
+                    static () => new JobStoreAwayException(),
+                    when: _ => away);
+            });
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        await Should.ThrowAsync<JobStoreAwayException>(async () => await QueueApprovalAsync(host, waiting));
+        away.ShouldBeTrue("the premise: the write was refused");
+        away = false;
+        (await RecordsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Accepted);
+
+        using var again = await QueuedWorkflowHarness.PostAsync(
+            host, $"/api/workflows/runs/{waiting.Run.Id}/respond", new { requestId = waiting.RequestId, approved = true });
+        using var different = await QueuedWorkflowHarness.PostAsync(
+            host, $"/api/workflows/runs/{waiting.Run.Id}/respond", new { requestId = waiting.RequestId, approved = false });
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict, "nothing is queued, so the repeat must not read as accepted");
+        different.StatusCode.ShouldBe(HttpStatusCode.Conflict, await different.Content.ReadAsStringAsync());
+        calls[0].ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_queued_answer_whose_job_could_not_be_written_keeps_its_claim_and_starts_again()
+    {
+        // An answer that is no tool approval: as before, the same answer starts again and no other one is taken.
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(
+            harness, database: null, subject: null, runWorker: false, configureTracon: static builder => RefuseTheJobOnce(builder));
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+
+        await Should.ThrowAsync<JobStoreAwayException>(async () => await QueueAnswerAsync(host, sourceId, requestId, approved: true));
+        var lost = (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem();
+        lost.Status.ShouldBe(WorkflowResponseStatus.Accepted);
+
+        using var different = await QueuedWorkflowHarness.PostAsync(
+            host, $"/api/workflows/runs/{sourceId}/respond", new { requestId, approved = false });
+        different.StatusCode.ShouldBe(HttpStatusCode.Conflict, await different.Content.ReadAsStringAsync());
+        (await QueueAnswerAsync(host, sourceId, requestId, approved: true)).ShouldNotBe(lost.ResponseRunId);
     }
 
     [Fact]
@@ -1204,6 +1354,14 @@ public sealed class WorkflowResponseReleaseTests
         }
     }
 
+    /// <summary>Makes the queue refuse the first job of a workflow run, without writing it.</summary>
+    private static void RefuseTheJobOnce(ITraconBuilder builder)
+        => builder.Services.ThrowFrom<IJobStore>(
+            nameof(IJobStore.EnqueueAsync),
+            static () => new JobStoreAwayException(),
+            times: 1,
+            when: static arguments => arguments[0] is JobRecord { HandlerKey: JobHandlerKeys.WorkflowRun });
+
     private static async Task<RunStatus> StatusOfAsync(TraconTestHost host, Guid runId)
         => (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status;
 
@@ -1403,6 +1561,8 @@ public sealed class WorkflowResponseReleaseTests
     }
 
     private sealed class StoppedProcessException : Exception;
+
+    private sealed class JobStoreAwayException : Exception;
 
     /// <summary>A checkpoint store whose listing of chosen runs is empty.</summary>
     private sealed class RetentionTakenCheckpoints(IWorkflowCheckpointStore inner, HashSet<Guid> taken) : IWorkflowCheckpointStore

@@ -11,11 +11,29 @@ public sealed class WorkflowAnswerEvidenceTests
     private readonly InMemoryJobStore _jobs = new();
 
     [Fact]
-    public async Task A_queued_answer_whose_job_no_worker_took_is_unused()
+    public async Task A_job_that_still_waits_proves_nothing()
     {
+        // A worker can take it between this read and whatever is done with the answer.
         var answer = await QueuedAsync();
 
-        (await ProvesAsync(answer)).ShouldBeTrue();
+        (await ProvesAsync(answer)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_job_a_worker_holds_proves_nothing(bool running)
+    {
+        var answer = await QueuedAsync();
+        var leased = await LeaseAsync();
+
+        if (running)
+        {
+            var lease = new JobLease { JobId = leased.Id, Owner = leased.LeaseOwner!, Attempt = leased.Attempt };
+            (await _jobs.MarkRunningAsync(lease, TestContext.Current.CancellationToken)).ShouldBeTrue();
+        }
+
+        (await ProvesAsync(answer)).ShouldBeFalse();
     }
 
     [Fact]
@@ -28,10 +46,11 @@ public sealed class WorkflowAnswerEvidenceTests
     }
 
     [Fact]
-    public async Task A_job_a_worker_leased_proves_nothing()
+    public async Task A_job_cancelled_after_a_worker_took_it_proves_nothing()
     {
         var answer = await QueuedAsync();
         await LeaseAsync();
+        (await _jobs.CancelAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken)).ShouldBeTrue();
 
         (await ProvesAsync(answer)).ShouldBeFalse();
     }
@@ -46,6 +65,8 @@ public sealed class WorkflowAnswerEvidenceTests
         (await _jobs.GetAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken))!.Attempt.ShouldBe(0);
 
         (await ProvesAsync(answer)).ShouldBeFalse();
+        (await _jobs.CancelAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken)).ShouldBeTrue();
+        (await ProvesAsync(answer)).ShouldBeFalse("ended, and still a worker took it");
     }
 
     [Fact]
@@ -64,6 +85,7 @@ public sealed class WorkflowAnswerEvidenceTests
     public async Task A_record_that_is_no_longer_accepted_proves_nothing(WorkflowResponseStatus status)
     {
         var answer = await QueuedAsync();
+        (await _jobs.CancelAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken)).ShouldBeTrue();
 
         (await ProvesAsync(answer with { Status = status })).ShouldBeFalse();
     }
@@ -73,6 +95,7 @@ public sealed class WorkflowAnswerEvidenceTests
     {
         var answer = Answer(Guid.NewGuid());
         await EnqueueAsync(answer.ResponseRunId);
+        (await _jobs.CancelAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken)).ShouldBeTrue();
 
         (await ProvesAsync(answer)).ShouldBeFalse();
     }
@@ -81,6 +104,7 @@ public sealed class WorkflowAnswerEvidenceTests
     public async Task A_run_that_another_run_continues_proves_nothing()
     {
         var answer = await QueuedAsync();
+        (await _jobs.CancelAsync(Tenant, answer.ResponseRunId, TestContext.Current.CancellationToken)).ShouldBeTrue();
         await OpenRunAsync(Guid.NewGuid(), continues: answer.ResponseRunId);
 
         (await ProvesAsync(answer)).ShouldBeFalse();

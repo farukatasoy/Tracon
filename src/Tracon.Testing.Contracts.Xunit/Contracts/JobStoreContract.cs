@@ -339,6 +339,29 @@ public abstract partial class JobStoreContract : TenantIsolationContract<IJobSto
         current.CompletedAt.ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(JobStatus.Cancelled)]
+    [InlineData(JobStatus.Completed)]
+    [InlineData(JobStatus.Failed)]
+    public async Task A_job_that_ended_is_never_leased_again(JobStatus ending)
+    {
+        var job = await Store.EnqueueAsync(TestData.Job(), ["a"]);
+
+        if (ending == JobStatus.Cancelled)
+        {
+            (await Store.CancelAsync(job.TenantId, job.Id)).ShouldBeTrue();
+        }
+        else
+        {
+            var lease = await LeaseOfAsync(Owner(), TimeSpan.FromMinutes(5));
+            (await Store.CompleteAsync(lease, new JobCompletion { Status = ending, CompletedAt = DateTimeOffset.UtcNow }))
+                .ShouldBeTrue();
+        }
+
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5))).ShouldBeNull();
+        (await Store.GetAsync(job.TenantId, job.Id)).ShouldNotBeNull().Status.ShouldBe(ending);
+    }
+
     [Fact]
     public async Task ReleaseForRetryAsync_returns_to_pending_without_resetting_the_attempt()
     {

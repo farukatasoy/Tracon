@@ -109,6 +109,10 @@ public interface IJobStore
     /// The count is read, not locked: workers that lease at the same moment can take the
     /// tenant past the ceiling by up to their own number (see <see cref="JobTenantCap"/>).
     /// </para>
+    /// <para>
+    /// <see cref="JobRecord.Attempt"/> and, at the first lease, <see cref="JobRecord.StartedAt"/> are written by the same
+    /// write that takes the job, so a job a worker holds always shows that it was taken. A job that ended is never leased.
+    /// </para>
     /// </remarks>
     ValueTask<JobRecord?> LeaseAsync(
         JobLeaseRequest request,

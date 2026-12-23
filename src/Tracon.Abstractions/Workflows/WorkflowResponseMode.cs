@@ -69,8 +69,10 @@ public enum WorkflowResponseMode
     /// </para>
     /// <para>
     /// <strong>A repeated answer or a release never starts a tool approval a second time.</strong> A tool approval is
-    /// started again, or released, only when it was queued, its job is still there and no worker ever took it; a streamed
-    /// one never is. Otherwise the request stays closed until the waiting run is cancelled. This says nothing about the
+    /// started again, or released, only when it was queued and its job ended before any worker took it; a streamed one
+    /// never is. When the job of a queued tool approval cannot be written and reads back as missing, the answer is given
+    /// up at once, so the same answer can be given again. Otherwise the request stays closed until the waiting run is
+    /// cancelled. This says nothing about the
     /// recovery of an interrupted run (<c>Tracon:Workflows:ResumeInterruptedRuns</c>), which runs the step in progress
     /// again from its checkpoint, tool calls included. An answer that is no tool approval can be applied a second time: the
     /// record that the workflow received it is best-effort, and nothing can be resumed from a run whose checkpoints are

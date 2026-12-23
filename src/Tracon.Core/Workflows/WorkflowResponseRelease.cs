@@ -141,8 +141,8 @@ internal sealed class WorkflowResponseRelease(
         {
             throw Conflict(
                 "This answer approved or refused a tool call, and nothing shows that the call did not run: only a queued " +
-                "answer whose job no worker ever took can be released. Releasing it would let the same call be approved, " +
-                "and run, a second time. Cancel the waiting run instead.");
+                "answer whose job ended before any worker took it can be released. Releasing it would let the same call " +
+                "be approved, and run, a second time. Cancel the waiting run instead.");
         }
 
         await AuditAsync(tenantId, source, record, last, reason, cancellationToken).ConfigureAwait(false);

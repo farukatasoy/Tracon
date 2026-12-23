@@ -259,8 +259,8 @@ internal sealed partial class WorkflowResponseGate(
                     WorkflowQueueRefusal.Conflict,
                     $"Request '{input.RequestId}' of run '{input.RunId}' was already answered with this answer, but run " +
                     $"'{decision.RunId}' of that answer has no queued job. It decided a tool call, and nothing shows " +
-                    "whether a job of it ran, so none is written. If the same answer was sent a moment ago, send it again " +
-                    $"to follow it; otherwise cancel the waiting run with POST /api/runs/{input.RunId}/cancel.",
+                    "that the call did not run, so none is written. If the same answer was sent a moment ago, send it " +
+                    $"again to follow it; otherwise cancel the waiting run with POST /api/runs/{input.RunId}/cancel.",
                     title: "Request already answered");
 
             case Outcome.Gone:
@@ -303,14 +303,25 @@ internal sealed partial class WorkflowResponseGate(
         {
             // After the record: never on the caller's token. A caller who goes away now must not
             // leave a queued row with no job behind the record.
-            await jobWriter.WriteJobAsync(
-                JobFor(decision.RunId, source, input),
-                source.WorkflowName!,
-                tenantId,
-                (input.UserId, WorkflowRunLabels.Inherit(input.Labels, source.Labels)),
-                input.MaxDuration,
-                lane,
-                CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await jobWriter.WriteJobAsync(
+                    JobFor(decision.RunId, source, input),
+                    source.WorkflowName!,
+                    tenantId,
+                    (input.UserId, WorkflowRunLabels.Inherit(input.Labels, source.Labels)),
+                    input.MaxDuration,
+                    lane,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception) when (toolApproval is not null)
+            {
+                // A tool approval cannot be started again from its record alone, so a record with no job would lock the
+                // request. An answer that is no tool approval keeps its claim: the same answer starts again.
+                await ReleaseUnqueuedAsync(answer, decision.RunId).ConfigureAwait(false);
+
+                throw;
+            }
 
             // The job exists now, so a cancel that came between the check above and the job reaches it.
             await RefuseWhenCancelledAsync(input, answer, decision.RunId, queuedJob: true).ConfigureAwait(false);
