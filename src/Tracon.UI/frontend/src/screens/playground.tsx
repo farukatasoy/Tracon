@@ -27,6 +27,7 @@ import { TurnView } from './playground/turn-view';
 import { TokenEstimate } from './playground/token-estimate';
 import { useAttachments } from './playground/use-attachments';
 import { usePlaygroundRun } from './playground/use-playground-run';
+import { useSessionReservation } from './playground/use-session-reservation';
 
 /**
  * Streaming chat against a single agent.
@@ -44,8 +45,9 @@ export function PlaygroundScreen({ name }: { name?: string }): ReactNode {
   const navigate = useNavigate();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const attachments = useAttachments(sessionId);
-  const play = usePlaygroundRun(name, sessionId, setSessionId, attachments);
+  const reservation = useSessionReservation(sessionId);
+  const attachments = useAttachments(reservation.reserve);
+  const play = usePlaygroundRun(name, sessionId, setSessionId, attachments, reservation);
 
   if (play.agents.isPending) {
     return (

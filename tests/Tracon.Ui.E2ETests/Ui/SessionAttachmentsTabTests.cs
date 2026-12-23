@@ -67,6 +67,38 @@ public sealed class SessionAttachmentsTabTests(BrowserFixture browsers)
         gone.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// A file attached before the first message of a chat belongs to the session that message opens: the composer
+    /// reserves the conversation before it uploads.
+    /// </summary>
+    [Fact]
+    public async Task A_file_attached_in_a_new_chat_is_listed_on_the_session_its_first_message_opens()
+    {
+        await using var host = await UiHost.StartAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+        await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
+
+        await SendAsync(session.Page, "first chat");
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "New chat", Exact = true }).ClickAsync();
+        await session.Page.GetByTestId("attachment-input").SetInputFilesAsync(
+            new FilePayload { Name = "notes.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(Notes) });
+        await Expect(session.Page.GetByTestId("attachment-chip")).ToContainTextAsync("notes.txt");
+        await SendAsync(session.Page, "read the notes");
+
+        await session.Page.Locator("main a[href*='/sessions/']").First.ClickAsync();
+        await session.Page.GetByRole(AriaRole.Tab, new() { Name = "Attachments", Exact = true }).ClickAsync();
+
+        var files = session.Page.GetByRole(AriaRole.Group, new() { Name = "Attachments", Exact = true });
+        await Expect(files.GetByRole(AriaRole.Cell, new() { Name = "notes.txt", Exact = true })).ToBeVisibleAsync();
+    }
+
+    private static async Task SendAsync(IPage page, string message)
+    {
+        await page.GetByTestId("playground-input").FillAsync(message);
+        await page.GetByTestId("playground-send").ClickAsync();
+        await Expect(page.GetByText("Echo:").First).ToBeVisibleAsync();
+    }
+
     /// <summary>Runs the support agent once over HTTP, so the session exists.</summary>
     private static async Task CreateSessionAsync(HttpClient api)
     {

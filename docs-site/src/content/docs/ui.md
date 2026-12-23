@@ -210,7 +210,8 @@ their arguments and their results, so you can see *why* an answer came out the w
 did rather than just reading the answer.
 
 Attachments can be added to a message, and with the voice layer enabled there is a
-live conversation mode.
+live conversation mode. A file belongs to the chat's session, also one attached before the
+first message, so the session lists it.
 
 A message longer than 2,000 characters gets a token estimate under the box once you stop
 typing for a second, set against the room the agent's model leaves for a prompt. It is an

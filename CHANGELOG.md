@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A file attached before the first message of a playground chat now belongs to that chat's session.** The console uploaded it without a session id, so the session did not list it, and the `attachments` retention target treated it as orphaned. The console now reserves the conversation id before the first upload and sends the message in the same session; a chat that is never sent leaves no session.
+  What to do:
+  - Nothing. A file attached this way before the change stays without a session.
 - **The console has a way to six operations it could only reach over HTTP.** The dashboard alerts offer an administrator **Fill in missing costs** for runs without a price. A session shows its **Attachments** (download, and delete for an operator) and, after a live voice conversation, its **Voice** records. The models screen says whether the configured speech provider answers. A skill script grant takes an optional expiry. The playground estimates the tokens of a message longer than 2,000 characters. A job now links to its own target: before, every job linked its target to an agent page, which was wrong for workflow, webhook and retention jobs. A failed or canceled job says where to start its work again, and `settings?webhook=<name>` and `settings?section=retention` open that part of the Settings screen.
   What to do:
   - Nothing. The HTTP API did not change.
