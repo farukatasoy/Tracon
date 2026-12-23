@@ -44,7 +44,8 @@ namespace Tracon;
 /// <strong>A changed authorization server.</strong> Only this flow, which an administrator started, goes on with
 /// an authorization server other than the one the stored token came from, and only for a registration without a
 /// client secret (<see cref="ReauthorizationTokenCache"/>). Either way the start result carries the change, and
-/// the endpoint writes it to the audit trail.
+/// the endpoint writes it to the audit trail. With no stored token nothing is compared, and the flow goes to the
+/// server the MCP server names.
 /// </para>
 /// <para>
 /// <strong>Two instances.</strong> The flow lives in the process that started it: the SDK's connection
@@ -152,7 +153,8 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
         var pending = new PendingAuthorization(tenantId, serverName, _clock.GetUtcNow());
 
         // What this flow reads and writes. A client secret belongs to the authorization server it was registered
-        // with, so a registration that holds one is not followed to another server.
+        // with, so a registration that holds one is not followed from the stored token's server to another. With no
+        // stored token there is nothing to compare.
         var tokens = new ReauthorizationTokenCache(
             _tokenCaches.GetOrCreate(tenantId, server),
             follow: !McpTransportFactory.HoldsClientSecret(server),
@@ -567,9 +569,11 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
     private static string DescribeStoppedFlow(string serverName, McpAuthorizationServerChange change)
         => $"The authorization server of MCP server '{serverName}' changed from " +
            $"'{McpAuthorizationServerChange.Describe(change.Previous)}' to " +
-           $"'{McpAuthorizationServerChange.Describe(change.Current)}'. Nothing was sent to the new server, because " +
-           "this registration holds a client secret. Check that the new authorization server is the right one. " +
-           "Then delete this MCP server and add it again with a client id and secret registered there.";
+           $"'{McpAuthorizationServerChange.Describe(change.Current)}'. This request sent nothing to the new server, " +
+           "because this registration holds a client secret. Check that the new authorization server is the right " +
+           "one before you authorize again: without the stored token (after a restart or on another instance with the " +
+           "Memory token store, for example) Tracon cannot compare servers and sends the secret to the one the MCP " +
+           "server names. Then delete this MCP server and add it again with a client id and secret registered there.";
 
     /// <summary>Removes every entry that points at the flow.</summary>
     /// <remarks>

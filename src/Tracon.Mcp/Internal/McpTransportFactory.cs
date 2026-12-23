@@ -181,8 +181,9 @@ internal static class McpTransportFactory
     /// A configured key counts even while its value is empty, because the registration is a confidential client.
     /// </summary>
     /// <remarks>
-    /// Such a secret was given to one authorization server. Tracon sends it to no other: a changed authorization
-    /// server is followed only for a client without one.
+    /// Such a secret was given to one authorization server. While a stored token shows which one, a changed
+    /// authorization server is followed only for a client without a secret. With no token to read there is nothing to
+    /// compare, and the secret goes to the server the MCP server names.
     /// </remarks>
     public static bool HoldsClientSecret(McpServerDefinition server)
         => server.OAuthClientRegistration == McpOAuthClientRegistration.PreRegistered
@@ -254,8 +255,8 @@ internal static class McpTransportFactory
     private static void LogServerChange(McpServerDefinition server, McpAuthorizationServerChange change, ILogger logger)
         => logger.LogWarning(
             "The authorization server of MCP server '{ServerName}' changed from '{PreviousServer}' to '{CurrentServer}', " +
-            "so its stored token is not used with it. Select 'Authorize' on the server to authorize it again; a " +
-            "registration with a client secret has to be created again.",
+            "so its stored token is not used with it. Check that the new server is the right one, then select " +
+            "'Authorize' on the server; a registration with a client secret has to be created again.",
             server.Name,
             McpAuthorizationServerChange.Describe(change.Previous),
             McpAuthorizationServerChange.Describe(change.Current));

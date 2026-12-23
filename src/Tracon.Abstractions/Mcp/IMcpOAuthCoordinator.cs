@@ -29,7 +29,7 @@ internal enum McpOAuthOperationStatus
 
     /// <summary>
     /// The server names another authorization server than the one the stored token came from, and the
-    /// registration holds a client secret; nothing was sent to the new server.
+    /// registration holds a client secret; this flow sent nothing to the new server.
     /// </summary>
     AuthorizationServerChanged = 6,
 }

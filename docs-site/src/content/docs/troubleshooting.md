@@ -553,8 +553,12 @@ from the list and the log says `The authorization server of MCP server ... chang
 server:
 
 - A registration without a client secret is authorized again at the new server.
-- A registration with a client secret answers `409` with both addresses, and nothing is sent to the new server.
-  Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+- A registration with a client secret answers `409` with both addresses, and that request sends nothing to the new
+  server. Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+
+**Do not restart the application and select Authorize before you have checked the new server.** The check needs the
+stored token. Without it (a restart or a second instance with the `Memory` token store, a cache entry that ended or
+cannot be read) nothing is compared, and the client secret is sent to the server the MCP server names.
 
 See [When a server names another authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
 

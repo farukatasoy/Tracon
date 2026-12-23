@@ -101,10 +101,7 @@ public sealed class McpOAuthAuthorizationServerChangeTests
     public async Task With_a_client_secret_the_flow_stops_and_the_new_server_receives_nothing()
     {
         await using var server = await SwitchableOAuthMcpServer.StartAsync();
-        await using var host = await StartAsync(configureServices: static services =>
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { [SecretKey] = SecretValue })
-                .Build()));
+        await using var host = await StartAsync(configureServices: AddSecret);
         await SaveWithSecretAsync(host, server.Endpoint);
         await AuthorizeAndListAsync(host);
         // The secret is in use: the first authorization server received it.
@@ -120,7 +117,7 @@ public sealed class McpOAuthAuthorizationServerChangeTests
         body.ShouldContain("client secret", Case.Sensitive);
         body.ShouldContain("delete this MCP server and add it again", Case.Sensitive);
         body.ShouldNotContain(SecretValue, Case.Sensitive);
-        server.Second.Requests.ShouldBeEmpty("a secret goes to no authorization server but its own");
+        server.Second.Requests.ShouldBeEmpty("the stored token names the secret's server, so nothing goes to another one");
 
         var (_, _, after) = (await ChangesAsync(host)).ShouldHaveSingleItem();
         after.ShouldContain("stopped", Case.Sensitive);
@@ -217,27 +214,7 @@ public sealed class McpOAuthAuthorizationServerChangeTests
     public async Task The_new_flow_completes_when_the_redirect_reaches_the_other_instance()
     {
         await using var server = await SwitchableOAuthMcpServer.StartAsync();
-        var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
-        var protector = McpOAuthKit.Protector();
-        await using var pair = await TwoHostFixture.StartAsync(
-            configure: static builder => builder.UseMcp(),
-            configureServices: services =>
-            {
-                services.Configure<TraconEgressOptions>(static options => options.AllowPrivateNetworkTargets = true);
-                services.Configure<TraconMcpOptions>(static options =>
-                {
-                    options.OAuthCallbackBaseUri = new Uri("http://localhost:5081/tracon/");
-                    options.OAuthTokenStore = McpOAuthTokenStore.DistributedCache;
-                });
-                services.AddSingleton<IDistributedCache>(cache);
-                services.AddSingleton(protector);
-                services.AddSingleton(new McpOAuthDistributedTiming
-                {
-                    CallbackPoll = TimeSpan.FromMilliseconds(50),
-                    OutcomePoll = TimeSpan.FromMilliseconds(50),
-                    RefreshPoll = TimeSpan.FromMilliseconds(50),
-                });
-            });
+        await using var pair = await StartPairAsync();
         await OAuthFlowClient.SaveServerAsync(pair.A, server.Endpoint);
         await AuthorizeAndListAsync(pair.A);
 
@@ -249,6 +226,25 @@ public sealed class McpOAuthAuthorizationServerChangeTests
         server.Second.TokenRequests.ShouldHaveSingleItem();
         await OAuthFlowClient.RefreshAsync(pair.B);
         await WaitUntil.ValueAsync(() => OAuthFlowClient.ToolNamesAsync(pair.B), OAuthFlowClient.HasLookup);
+    }
+
+    // The instance that is asked to authorize never held the token itself: it reads the shared one, so it can
+    // compare the servers and hold the secret back.
+    [Fact]
+    public async Task With_a_client_secret_the_other_instance_stops_the_flow_too()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var pair = await StartPairAsync(AddSecret);
+        await SaveWithSecretAsync(pair.A, server.Endpoint);
+        await AuthorizeAndListAsync(pair.A);
+
+        server.SwitchToSecond();
+        using var refused = await StartFlowAsync(pair.B);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        server.Second.Requests.ShouldBeEmpty();
+        var (_, _, after) = (await ChangesAsync(pair.B)).ShouldHaveSingleItem();
+        after.ShouldContain("stopped", Case.Sensitive);
     }
 
     [Fact]
@@ -286,6 +282,39 @@ public sealed class McpOAuthAuthorizationServerChangeTests
     }
 
     private static Uri StartUri => new($"/tracon/api/mcp-servers/{ServerName}/oauth/start", UriKind.Relative);
+
+    private static void AddSecret(IServiceCollection services)
+        => services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { [SecretKey] = SecretValue })
+            .Build());
+
+    /// <summary>Two instances that share the token cache, as two replicas with one Redis do.</summary>
+    private static Task<TwoHostFixture> StartPairAsync(Action<IServiceCollection>? configureServices = null)
+    {
+        var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
+        var protector = McpOAuthKit.Protector();
+
+        return TwoHostFixture.StartAsync(
+            configure: static builder => builder.UseMcp(),
+            configureServices: services =>
+            {
+                services.Configure<TraconEgressOptions>(static options => options.AllowPrivateNetworkTargets = true);
+                services.Configure<TraconMcpOptions>(static options =>
+                {
+                    options.OAuthCallbackBaseUri = new Uri("http://localhost:5081/tracon/");
+                    options.OAuthTokenStore = McpOAuthTokenStore.DistributedCache;
+                });
+                services.AddSingleton<IDistributedCache>(cache);
+                services.AddSingleton(protector);
+                services.AddSingleton(new McpOAuthDistributedTiming
+                {
+                    CallbackPoll = TimeSpan.FromMilliseconds(50),
+                    OutcomePoll = TimeSpan.FromMilliseconds(50),
+                    RefreshPoll = TimeSpan.FromMilliseconds(50),
+                });
+                configureServices?.Invoke(services);
+            });
+    }
 
     private static Task<HttpResponseMessage> StartFlowAsync(TraconTestHost host)
         => host.Client.PostAsync(StartUri, content: null);

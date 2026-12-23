@@ -17424,7 +17424,7 @@ namespace Tracon.Client.Generated
         /// Starts the OAuth authorization flow for an MCP server.
         /// </summary>
         /// <remarks>
-        /// The administrator is redirected to the returned 'authorizationUri'. After approval, the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. When the server now names another authorization server than the one its stored token came from, a registration without a client secret is authorized again at the new one; a registration with a client secret answers 409 and nothing is sent to the new server. Both are written to the audit trail as 'mcp.oauth.authorization-server-changed'.
+        /// The administrator is redirected to the returned 'authorizationUri'. After approval, the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. When the server now names another authorization server than the one its stored token came from, a registration without a client secret is authorized again at the new one; a registration with a client secret answers 409, and that request sends nothing to the new server. Both outcomes are written to the audit trail as 'mcp.oauth.authorization-server-changed'. With no stored token there is nothing to compare, and the authorization goes to the server the MCP server names, client secret included.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>

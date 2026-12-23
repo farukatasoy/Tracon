@@ -30,8 +30,8 @@ internal enum McpSkillRejectionAdmission
 /// not be worth for an audit entry. The warning and the metric are written for every refusal.
 /// </para>
 /// <para>
-/// It only ever leaves a line out after that line, or one like it, was written: a line whose write failed starts
-/// no window, and when the window is full the line is written.
+/// It leaves a line out while one for the same refusal is being written, even if that write then fails, and for the
+/// hour after one was written; a failed write starts no window, and a full window writes the line.
 /// </para>
 /// </remarks>
 internal sealed class McpSkillRejectionWindow

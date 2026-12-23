@@ -21,6 +21,11 @@ namespace Tracon;
 /// When the change is not followed, no server is selected, so the SDK ends the flow before it sends anything to the
 /// new server.
 /// </para>
+/// <para>
+/// A change is seen only against a stored token. With none to read (a new registration, a process that never held
+/// one, a cache entry that ended or cannot be read) there is nothing to compare: the provider goes to the server the
+/// MCP server names, with the client secret when the registration holds one.
+/// </para>
 /// </remarks>
 internal sealed class ReauthorizationTokenCache : ITokenCache
 {
