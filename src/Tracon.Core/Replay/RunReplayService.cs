@@ -201,7 +201,7 @@ internal sealed class RunReplayService
             agent = await _compiler
                 .CompileParameterizedAsync(
                     effective,
-                    culture: null,
+                    source.Culture,
                     values.Values,
                     playback is null ? null : playback.Wrap,
                     cancellationToken)
@@ -214,7 +214,7 @@ internal sealed class RunReplayService
                 .ConfigureAwait(false);
 
             agent = await _compiler
-                .CompileAsync(effective, callable, playback is null ? null : playback.Wrap, culture: null, cancellationToken)
+                .CompileAsync(effective, callable, playback is null ? null : playback.Wrap, source.Culture, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -311,7 +311,9 @@ internal sealed class RunReplayService
                 "ACTUALLY run and produce side effects.");
         }
 
-        var agent = await _catalog.ResolveAsync(source.AgentName, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var agent = await _catalog
+            .ResolveAsync(source.AgentName, new AgentResolveOptions { Culture = source.Culture }, cancellationToken)
+            .ConfigureAwait(false);
 
         if (agent is null)
         {
@@ -375,7 +377,7 @@ internal sealed class RunReplayService
                 }
 
                 agent = await factory
-                    .CompileAsync(found, culture: null, decided.Values, cancellationToken)
+                    .CompileAsync(found, source.Culture, decided.Values, cancellationToken)
                     .ConfigureAwait(false);
                 catalogValues = decided.Values;
 

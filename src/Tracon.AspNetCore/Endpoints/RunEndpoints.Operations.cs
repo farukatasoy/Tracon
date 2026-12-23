@@ -364,6 +364,7 @@ internal static partial class RunEndpoints
                     AgentVersion = preparation.AgentVersion,
                     ReplayOfRunId = runId,
                     ParameterValues = preparation.ParameterValues,
+                    Culture = sourceRun.Culture,
                 },
                 cancellationToken).ConfigureAwait(false);
 

@@ -259,7 +259,10 @@ public sealed class IdentityColumnUpgradeTests(SqlServerFixture fixture)
 
         foreach (var (runId, user, variant) in new[] { (RunUpper, "Alice", "A"), (RunLower, "alice", "a") })
         {
-            await context.Runs.StartRunAsync(TestData.Run(runId, "Writer") with { UserId = user, ExperimentId = ExperimentId, Variant = variant });
+            // Written by hand: today's store writes columns later migrations add, and this schema stops before them.
+            await context.ExecuteAsync(
+                $"INSERT INTO {context.SchemaName}.runs (id, tenant_id, agent_name, status, started_at, is_streaming, user_id, experiment_id, variant) " +
+                $"VALUES ('{runId}', N'default', N'Writer', 0, SYSDATETIMEOFFSET(), 0, N'{user}', '{ExperimentId}', N'{variant}');");
 
             // The close is written by hand: the store's close writes every column of today's runs table, and this
             // schema stops before the later migrations that added some of them.

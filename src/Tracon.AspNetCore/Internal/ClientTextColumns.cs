@@ -172,6 +172,10 @@ internal static class ClientTextColumns
         Elsewhere("run_scores.text_value", "A score's text is limited to 256 characters (RunScoreRules)."),
         Follows("runs.agent_name", "agent_definitions.name"),
         Operator("runs.cost_currency", "A currency code the operator's price table names."),
+        Client(
+            "runs.culture",
+            RunCulture.MaxLength,
+            body: [Prop<AgentRunRequest>(nameof(AgentRunRequest.Culture))]),
         Generated("runs.error_fingerprint", "A hash of the error."),
         Generated("runs.error_type", "The name of the exception type or a fixed class."),
         Client(

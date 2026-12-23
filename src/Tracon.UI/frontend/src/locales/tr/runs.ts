@@ -74,6 +74,7 @@ export const trRuns: Pick<Messages, keyof typeof enRuns> = {
   "runDetail.forStep": 'adım',
   "runDetail.forSession": 'oturum',
   "runDetail.forUser": 'çalıştıran',
+  "runDetail.culture": 'kültür',
   "runDetail.calledBy": 'çağıran',
   "runDetail.related": 'İlişkili',
   "runDetail.continuationOf": 'devam ettiği koşu',

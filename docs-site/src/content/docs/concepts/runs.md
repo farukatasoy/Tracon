@@ -514,7 +514,7 @@ child takes from it everything a child needs:
 | `depth` | The parent's depth plus one |
 | Budget | The parent's budget, the same object: one ceiling for the whole tree |
 | Session | The parent's session, unless the child is given one of its own |
-| Culture | The parent's culture |
+| Culture | The parent's culture, which the child's own record keeps |
 
 A value you set on `TraconRunOptions` wins over the parent's. The parent's `treeUsage` and
 `treeCost` then count the child, `GET /api/runs/{runId}/tree` lists it, the quota counter counts
@@ -753,8 +753,9 @@ page of runs in one call are on [Find runs](/concepts/finding-runs/).
   A replay keeps the input and changes the conditions. Without `agentVersion` it
   runs the agent's **current** version, not the version the source run used. To
   repeat the source run's version, send its `agentVersion`. The console's
-  "Today's version" option is this default. A replay also uses the default
-  instructions, because the run record does not store the culture. It does bind
+  "Today's version" option is this default. A replay runs on the
+  [culture](/concepts/agents/#culture-keyed-instructions) the source run was requested
+  with. It binds
   the [parameter values](/concepts/agents/#parameters) the source run recorded;
   a `parameters` field in the replay request changes the names it gives and keeps
   the rest. A replay compiles the definition the catalog runs for the agent's name: the stored
@@ -775,7 +776,7 @@ automatic: when reconciliation closes a run a process never finished, a session-
 run can be picked up again in that same session, as a new run whose
 `continuedFromRunId` points back at the interrupted one. The run tree shows the link,
 so an operator sees "this run continued that one" rather than two unrelated rows.
-A continued turn compiles the same definition a replay does, so an agent whose definition a custom
+A continued turn runs on the interrupted run's culture. It compiles the same definition a replay does, so an agent whose definition a custom
 [`IAgentDefinitionSource`](/guides/write-your-own-agent-source/) returns can be continued; an agent
 registered in code cannot. Continuation is off by default and does not run every tool call again — see
 [Continue an interrupted run automatically](/guides/reliability/#continue-an-interrupted-run-automatically)

@@ -72,6 +72,7 @@ with `--schema` or `--table-prefix` when the application changes the default (se
 | `model_provider` | text | The provider that actually answered; `NULL` for a row written before this column existed |
 | `input_price_per_mtok`, `output_price_per_mtok`, `cached_input_price_per_mtok`, `cache_write_price_per_mtok`, `cache_write_long_price_per_mtok` | decimal | The unit price (per million tokens) applied when the run completed — a price snapshot, `NULL` when the price was unknown or when the run's tokens were priced at more than one model. Rates, not amounts: they are never part of `total_cost` |
 | `cost_includes_other_models` | boolean | `true` when another model (a summarizer, a loop judge, an embedding) spent part of the run's usage, each share priced at its own model — the unit prices are then `NULL`; `false` for a one-model run; `NULL` when not known, and on every row written before this column existed |
+| `culture` | text | The [culture](/concepts/agents/#culture-keyed-instructions) the run was requested with, such as `tr-TR`; `NULL` when none was requested, and on every row written before this column existed |
 
 Everything here is metadata or a value derived from metadata. No conversation
 content, tool argument, tool result, or file content is ever in scope for this or

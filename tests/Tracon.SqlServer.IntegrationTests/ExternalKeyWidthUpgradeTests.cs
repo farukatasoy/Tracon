@@ -273,16 +273,10 @@ public sealed class ExternalKeyWidthUpgradeTests(SqlServerFixture fixture)
     {
         var runId = Guid.NewGuid();
 
-        await context.Runs.StartRunAsync(new RunStartInfo
-        {
-            RunId = runId,
-            AgentName = "writer",
-            Kind = RunKind.Workflow,
-            WorkflowName = "flow",
-            SessionId = Session,
-            StartedAt = DateTimeOffset.UtcNow,
-            TenantId = Tenant,
-        });
+        // Written by hand: today's store writes columns later migrations add, and this schema stops before them.
+        await context.ExecuteAsync(
+            $"INSERT INTO {context.SchemaName}.runs (id, tenant_id, agent_name, session_id, kind, workflow_name, status, started_at, is_streaming) " +
+            $"VALUES ('{runId}', N'{Tenant}', N'writer', N'{Session}', {(int)RunKind.Workflow}, N'flow', 0, SYSDATETIMEOFFSET(), 0);");
 
         var full = "Id-" + new string('k', 197);
 

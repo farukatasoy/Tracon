@@ -47,14 +47,21 @@ culture that matches no entry shares the one with the default instructions, and 
 that select different entries never share an instance.
 
 A queued run (`Prefer: respond-async`) uses the `culture` of the request that queued
-it. The run record does not store the culture. A run that Tracon starts from an
-earlier run therefore uses the default instructions. This applies to the
-continuation after an approval decision, a replay, and an automatic continuation
-after a crash.
+it. The run record keeps the requested text (`culture` on `GET /api/runs/{runId}`), and
+a run that Tracon starts from an earlier run uses the same culture: the continuation
+after an approval decision, a replay, and an automatic continuation after a crash.
+An approval sent in the next request's `approvals` collection uses that request's
+`culture`. The record holds at most 85 characters, and a longer `culture` in a request
+is refused with `400`.
+
+A run whose culture the definition no longer has an entry for runs with the default
+instructions, and so does a run started from one recorded before the run record had a
+`culture`.
 
 A [callable agent](#agents-calling-agents) runs with the culture of the run that calls it,
 and so does a sub-agent of a sub-agent. A callable agent that has no entry for the
-culture runs with its own default instructions, as a root run does.
+culture runs with its own default instructions, as a root run does. The sub-agent's
+own run records the culture it got.
 
 ## Parameters
 

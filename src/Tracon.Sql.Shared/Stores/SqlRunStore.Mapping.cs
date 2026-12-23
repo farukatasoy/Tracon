@@ -66,6 +66,9 @@ internal sealed partial class SqlRunStore
             // 🚨 24: Reconciliation reads it to leave a
             // run the operator asked to cancel closed instead of opening a continuation.
             CancelRequestedAt = DbHelpers.GetNullableTimestamp(reader, 24),
+
+            // 25: the continuation the reconciler opens writes it on its queued row.
+            Culture = DbHelpers.GetNullableString(reader, 25),
         };
 
     private static RunRecord ReadRun(DbDataReader reader)
@@ -139,6 +142,9 @@ internal sealed partial class SqlRunStore
             // Appended at the END. NULL on every row written before the
             // column existed and on every run no operator asked to cancel from another instance.
             CancelRequestedAt = DbHelpers.GetNullableTimestamp(reader, RunOrdinals.CancelRequestedAt),
+
+            // Appended at the END. NULL on a run that asked for no culture and on every row written before the column.
+            Culture = DbHelpers.GetNullableString(reader, RunOrdinals.Culture),
         };
     }
 

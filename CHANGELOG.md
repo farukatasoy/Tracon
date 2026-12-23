@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A run keeps the culture it was requested with.** A run started with `culture` went to its culture's instructions, but the continuation after an approval decision, an automatic continuation after a crash and a replay ran on the default instructions, so a conversation could change language after an approval. The run record now holds the requested text (`RunRecord.Culture`, `culture` on `GET /api/runs` and `GET /api/runs/{id}`, and a `culture` column of `runs_v1`), these three paths use it, a sub-agent's run records the culture it inherited, and the console shows it on the run. A `culture` longer than 85 characters in a request is now refused with `400`; in a job payload written by hand it still runs, and the record holds no culture. A custom `IRunStore` must write `RunStartInfo.Culture`, keep it when a second write of the same run carries none, and return it, including from `ClaimOrphanedRunsAsync`; the `RunStoreContract` cases check this.
+  What to do:
+  - **Apply the new migration set before you start the new version.** It adds one nullable column to `runs`; runs written before it have no culture and continue on the default instructions, as before.
+  - If you store runs in your own `IRunStore`, add the column and the cases above.
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

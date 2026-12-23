@@ -28735,6 +28735,13 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("cancelRequestedAt")]
         public System.DateTimeOffset? CancelRequestedAt { get; set; } = default!;
 
+        /// <summary>
+        /// Gets the culture the run was requested with, exactly as the caller wrote it (for example `"tr"` or
+        /// <br/>`"tr-TR"`), or `null`.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("culture")]
+        public string? Culture { get; set; } = default!;
+
     }
 
     /// <summary>

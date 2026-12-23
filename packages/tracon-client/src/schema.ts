@@ -7456,6 +7456,11 @@ export interface components {
              *     `null` when none was requested.
              */
             cancelRequestedAt?: null | string;
+            /**
+             * @description Gets the culture the run was requested with, exactly as the caller wrote it (for example `"tr"` or
+             *     `"tr-TR"`), or `null`.
+             */
+            culture?: null | string;
         };
         /** @description What a run actually records, as configured. */
         RunRecordingDiagnostic: {

@@ -249,6 +249,10 @@ internal static class UpgradeProbes
                 failed.Cost.IncludesOtherModels.ShouldBeNull();
             }
 
+            // The culture column holds nothing on a row written before it, and reads back where the row has one.
+            completed.Culture.ShouldBe(scope.Had("runs", "culture") ? "tr-TR" : null);
+            failed.Culture.ShouldBeNull();
+
             child.ParentRunId.ShouldBe(ProbeScope.Id("run-completed"));
             child.Depth.ShouldBe(1);
             child.ContinuedFromRunId.ShouldBe(ProbeScope.Id("run-failed"));

@@ -18713,6 +18713,13 @@
             ],
             "description": "Gets the time an operator first requested this run\u0027s cancellation, or\n\u0060null\u0060 when none was requested.",
             "format": "date-time"
+          },
+          "culture": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the culture the run was requested with, exactly as the caller wrote it (for example \u0060\u0022tr\u0022\u0060 or\n\u0060\u0022tr-TR\u0022\u0060), or \u0060null\u0060."
           }
         },
         "description": "Summary of a run. It acts as the header of the event stream."

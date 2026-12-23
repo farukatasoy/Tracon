@@ -136,7 +136,7 @@ internal sealed partial class PostgresQueries
             RETURNING id, tenant_id, agent_name, session_id, status, started_at, completed_at, is_streaming,
                       model_id, kind, workflow_name, agent_version, experiment_id, variant, replay_of_run_id,
                       parent_run_id, root_run_id, depth, event_count, error_type, error_message, error_class,
-                      error_fingerprint, continued_from_run_id, cancel_requested_at;
+                      error_fingerprint, continued_from_run_id, cancel_requested_at, culture;
             """;
 
         // Tree totals are computed ON READ, not stored. Storing them would
@@ -245,7 +245,7 @@ internal sealed partial class PostgresQueries
             r.cache_write_price_per_mtok, r.cache_write_long_price_per_mtok,
             tree.cache_write_input_tokens, tree.cache_write_long_input_tokens, tree.cost_cache_write,
             r.cancel_requested_at,
-            r.cost_includes_other_models
+            r.cost_includes_other_models, r.culture
             """;
 
         SelectRun = $"""

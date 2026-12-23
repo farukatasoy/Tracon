@@ -348,7 +348,8 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// Internal for the reason <see cref="ParameterValues"/> is: it is the record of a choice already made, not an
     /// instruction to the recording wrapper. The caller that resolved the agent with a culture (the run endpoint, the
     /// queued run) passes the SAME text, and the run's scope hands it to every sub-agent the run calls
-    /// (<c>AgentRunScope.Culture</c>). A sub-run's options carry the parent scope's value.
+    /// (<c>AgentRunScope.Culture</c>). A sub-run's options carry the parent scope's value. The recording wrapper writes
+    /// it to <see cref="RunRecord.Culture"/>, and a run Tracon starts from that run passes it here again.
     /// </remarks>
     internal string? Culture { get; init; }
 

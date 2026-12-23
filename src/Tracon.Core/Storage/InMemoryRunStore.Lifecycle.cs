@@ -56,6 +56,7 @@ internal sealed partial class InMemoryRunStore
             Variant = info.Variant,
             ReplayOfRunId = info.ReplayOfRunId,
             ContinuedFromRunId = info.ContinuedFromRunId,
+            Culture = info.Culture,
         };
 
         // For a queued run, this method is called TWICE with the
@@ -115,6 +116,9 @@ internal sealed partial class InMemoryRunStore
                     // first, with the link; the engine that runs it writes it again
                     // without one. The SQL providers COALESCE for the same reason.
                     ContinuedFromRunId = requested.ContinuedFromRunId ?? previous.ContinuedFromRunId,
+
+                    // A queued row holds the culture it was asked for; a second write without one keeps it.
+                    Culture = requested.Culture ?? previous.Culture,
 
                     // A cancellation request written while the run was Queued survives the
                     // worker's second write. The SQL providers never touch the column on conflict.

@@ -328,6 +328,9 @@ internal static class ApprovalEndpoints
                     UserId = originalRun.UserId,
                     Labels = originalRun.Labels,
                     SessionId = approval.SessionId,
+
+                    // The resume runs on the culture of the run it answers; its queued row says so too.
+                    Culture = originalRun.Culture,
                 },
                 cancellationToken).ConfigureAwait(false);
         }

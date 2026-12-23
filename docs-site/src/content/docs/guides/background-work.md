@@ -198,8 +198,7 @@ The continuation runs on the agent version of the run that asked for approval an
 counts in the same experiment arm. This stays true when someone saves a new version
 while the approval waits: the tool call and its answer are one turn. A code agent
 keeps no version history, so its continuation uses the current definition. The
-original request's `culture` is not kept: the continuation uses the default
-instructions.
+continuation also uses the `culture` of the run that asked for approval.
 
 If the decision request fails partway, repeat exactly the same decision. The
 continuation run's identity is derived from the approval, so a repeat completes

@@ -376,11 +376,18 @@ public sealed record AgentRunRequest
     /// agent's default instructions.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Read only from this field. The <c>Accept-Language</c> HTTP header is
     /// deliberately <strong>not</strong> consulted: a browser header silently
     /// changing the content sent to the model would be a surprise, and it
     /// conflicts with's line that server-facing content is not
     /// translated from ambient request state.
+    /// </para>
+    /// <para>
+    /// At most 85 characters. The run records it (<c>culture</c>), and a run Tracon
+    /// starts from this one (after an approval decision, after a crash, or as a replay)
+    /// uses it too.
+    /// </para>
     /// </remarks>
     public string? Culture { get; init; }
 
