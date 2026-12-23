@@ -116,6 +116,85 @@ public sealed class EvalRunModelOverrideTests
     }
 
     [Fact]
+    public async Task A_definition_source_agent_runs_on_the_modelId()
+    {
+        var provider = Models();
+        await using var host = await StartAsync(
+            provider,
+            builder => builder.AddAgentDefinitionSource(new InMemoryDefinitionSource().Add(Definition("sourced"))));
+        await SaveSuiteAsync(host, "sourced-suite", "sourced", [new { query = "one" }]);
+
+        // The agent detail returns no definition for this agent, so a client cannot tell from it that the model can change.
+        using (var agent = await host.Client.GetAsync(
+                   new Uri("/tracon/api/agents/sourced", UriKind.Relative),
+                   TestContext.Current.CancellationToken))
+        {
+            var body = await TraconTestHost.ReadJsonAsync(agent);
+
+            body.GetProperty("descriptor").GetProperty("origin").GetString().ShouldBe("Custom");
+            (body.TryGetProperty("definition", out var definition) && definition.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+        }
+
+        var detail = await RunAsync(host, "sourced-suite", new { modelId = MeasuredModel });
+
+        Status(detail).ShouldBe("Completed");
+        (await CaseRunsAsync(host, detail)).ShouldHaveSingleItem().ModelId.ShouldBe(MeasuredModel);
+        Asked(provider).ShouldBe([MeasuredModel]);
+    }
+
+    [Fact]
+    public async Task A_job_whose_agent_is_gone_before_it_runs_fails_for_good_without_a_model_call()
+    {
+        var provider = Models();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder => builder
+                .AddModelProvider(provider)
+                .UseScheduling(static options =>
+                {
+                    Fast(options);
+                    options.MaxAttempts = 3;
+                }),
+            configureServices: services => services.AddSingleton<IEvalStore>(new HookedEvalStore(
+                new InMemoryEvalStore(),
+                static (_, _) => Task.CompletedTask,
+                beforeGetRunByJobId: () => release.Task)));
+        await CreateAgentAsync(host, "short-lived", "Reply briefly.", OwnModel);
+        await SaveSuiteAsync(host, "short-lived-suite", "short-lived", [new { query = "one" }]);
+
+        Guid evalRunId;
+        Guid jobId;
+
+        using (var triggered = await TriggerAsync(host, "short-lived-suite", new { modelId = MeasuredModel }))
+        {
+            triggered.EnsureSuccessStatusCode();
+            var run = await TraconTestHost.ReadJsonAsync(triggered);
+            evalRunId = run.GetProperty("id").GetGuid();
+            jobId = run.GetProperty("jobId").GetGuid();
+        }
+
+        // The job is queued and waits at its first read: the agent goes away before the job reads its definition.
+        using (var deleted = await host.Client.DeleteAsync(
+                   new Uri("/tracon/api/agents/short-lived", UriKind.Relative),
+                   TestContext.Current.CancellationToken))
+        {
+            deleted.EnsureSuccessStatusCode();
+        }
+
+        release.SetResult();
+
+        var job = await WaitForFailedJobAsync(host, jobId);
+
+        job.ErrorMessage.ShouldNotBeNull().ShouldStartWith("eval-run.model-not-selectable");
+        job.Attempt.ShouldBe(1, "another attempt would find no definition either");
+
+        var detail = await WaitForEndAsync(host, evalRunId);
+
+        Status(detail).ShouldBe("Failed");
+        provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_sub_agent_keeps_its_own_model()
     {
         var provider = new FakeModelProvider(Provider)
@@ -195,14 +274,7 @@ public sealed class EvalRunModelOverrideTests
         Status(detail).ShouldBe("Failed");
         provider.Requests.ShouldBeEmpty();
 
-        var jobId = detail.GetProperty("run").GetProperty("jobId").GetGuid();
-        var job = await WaitUntil.ValueAsync(
-            async () => (await host.Services.GetRequiredService<IJobStore>().GetAsync(
-                    host.Services.GetRequiredService<ITenantContext>().TenantId,
-                    jobId,
-                    TestContext.Current.CancellationToken)).ShouldNotBeNull(),
-            static job => job.Status == JobStatus.Failed,
-            "the eval job to fail");
+        var job = await WaitForFailedJobAsync(host, detail.GetProperty("run").GetProperty("jobId").GetGuid());
 
         job.ErrorMessage.ShouldNotBeNull().ShouldContain("no-sampling-1");
     }
@@ -312,9 +384,11 @@ public sealed class EvalRunModelOverrideTests
         using var triggered = await TriggerAsync(host, suiteName, body);
         triggered.IsSuccessStatusCode.ShouldBeTrue(await triggered.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        var evalRunId = (await TraconTestHost.ReadJsonAsync(triggered)).GetProperty("id").GetGuid();
+        return await WaitForEndAsync(host, (await TraconTestHost.ReadJsonAsync(triggered)).GetProperty("id").GetGuid());
+    }
 
-        return await WaitUntil.ValueAsync(
+    private static Task<JsonElement> WaitForEndAsync(TraconTestHost host, Guid evalRunId)
+        => WaitUntil.ValueAsync(
             async () =>
             {
                 using var response = await host.Client.GetAsync(
@@ -325,7 +399,15 @@ public sealed class EvalRunModelOverrideTests
             },
             static detail => Status(detail) is "Completed" or "Failed",
             "the eval run to end");
-    }
+
+    private static Task<JobRecord> WaitForFailedJobAsync(TraconTestHost host, Guid jobId)
+        => WaitUntil.ValueAsync(
+            async () => (await host.Services.GetRequiredService<IJobStore>().GetAsync(
+                    host.Services.GetRequiredService<ITenantContext>().TenantId,
+                    jobId,
+                    TestContext.Current.CancellationToken)).ShouldNotBeNull(),
+            static job => job.Status == JobStatus.Failed,
+            "the eval job to fail");
 
     private static string? Status(JsonElement detail) => detail.GetProperty("run").GetProperty("status").GetString();
 

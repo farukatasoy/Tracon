@@ -343,6 +343,7 @@ export const trWorkflows: Pick<Messages, keyof typeof enWorkflows> = {
   "evals.options.toggle": 'Koşum seçenekleri',
   "evals.options.title": 'Seçeneklerle koş',
   "evals.options.modelHint": '{provider} sağlayıcısının bir modeli. Boş bırakılırsa agent\'ın kendi modeli ({model}) koşar. Fallback modelleri koşmaz.',
+  "evals.options.modelHintUnknown": 'Agent\'ın sağlayıcısının bir modeli. Boş bırakılırsa agent\'ın kendi modeli koşar. Fallback modelleri koşmaz.',
   "evals.options.modelUnavailable": 'Bu agent\'ın Tracon\'un derlediği bir tanımı yok; modeli değiştirilemez.',
   "evals.options.version": 'Agent sürümü',
   "evals.options.versionHint": 'Boş bırakılırsa güncel sürüm koşar.',

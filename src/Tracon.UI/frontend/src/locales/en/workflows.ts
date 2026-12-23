@@ -338,6 +338,7 @@ export const enWorkflows = {
   "evals.options.toggle": 'Run options',
   "evals.options.title": 'Run with options',
   "evals.options.modelHint": 'A model of the provider {provider}. Empty runs the model of the agent, {model}. Its fallback models do not run.',
+  "evals.options.modelHintUnknown": 'A model of the agent\'s provider. Empty runs the model of the agent. Its fallback models do not run.',
   "evals.options.modelUnavailable": 'This agent has no definition Tracon compiles, so its model cannot be changed.',
   "evals.options.version": 'Agent version',
   "evals.options.versionHint": 'Empty runs the current version.',

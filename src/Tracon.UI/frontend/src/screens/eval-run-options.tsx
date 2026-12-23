@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { EvalRunTriggerRequest } from '@tracon/client';
 import { client, unwrap } from '../lib/api';
 import { useT } from '../lib/i18n';
-import type { AgentDetailResponse, EvalCase, ModelProviderDescriptor } from '../lib/server-types';
+import type { AgentDefinition, AgentDetailResponse, EvalCase, ModelProviderDescriptor } from '../lib/server-types';
 import { AgentVersionSelect } from '../components/agent-version-select';
 import { Button, ErrorNote, Field, Loading, TextInput } from '../components/ui';
 
@@ -76,6 +76,13 @@ export function EvalRunOptions({
     queryKey: ['models'],
     queryFn: () => unwrap(client.GET('/api/models')) as Promise<ModelProviderDescriptor[]>,
   });
+  // The version select reads the same list; a chosen version is what the run compiles, so its model is read from it.
+  const versions = useQuery({
+    queryKey: ['agent-versions', agentName],
+    enabled: draft.version !== null,
+    queryFn: () =>
+      unwrap(client.GET('/api/agents/{name}/versions', { params: { path: { name: agentName } } })) as Promise<AgentDefinition[]>,
+  });
 
   if (agent.isPending) {
     return <Loading rows={3} />;
@@ -90,8 +97,14 @@ export function EvalRunOptions({
   }
 
   const { definition, descriptor } = agent.data;
-  // A factory agent or an agent source's own has no definition to change, and the server refuses a model for it.
-  const binding = definition === null ? null : definition.model;
+  // A factory agent has no definition, so the server refuses a model for it. An agent source's agent is different: the
+  // detail returns no definition for one of a definition source, whose model the server does change. The field stays
+  // there, and the server's answer says when a source built its agent itself.
+  const modelRefused = descriptor.origin === 'Code' && definition === null;
+  const binding =
+    draft.version === null
+      ? (definition?.model ?? descriptor.model)
+      : (versions.data?.find((item) => item.version === draft.version)?.model ?? null);
   const models = providers.data?.find((provider) => provider.name === binding?.provider)?.models ?? [];
   const repetitions = parseRepetitions(draft.repetitions);
   const body = runTriggerBody(draft);
@@ -107,13 +120,17 @@ export function EvalRunOptions({
         if (body !== null && cases.length > 0) onRun(body);
       }}
     >
-      {binding === null ? (
+      {modelRefused ? (
         <p className="text-sm text-muted sm:col-span-3">{t('evals.options.modelUnavailable')}</p>
       ) : (
         <div>
           <Field
             label={t('common.model')}
-            hint={t('evals.options.modelHint', { provider: binding.provider, model: binding.model })}
+            hint={
+              binding === null
+                ? t('evals.options.modelHintUnknown')
+                : t('evals.options.modelHint', { provider: binding.provider, model: binding.model })
+            }
           >
             {(ids) => (
               <>
@@ -124,7 +141,7 @@ export function EvalRunOptions({
                   list="eval-options-models"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={binding.model}
+                  placeholder={binding?.model}
                   value={draft.model}
                   onChange={(event) => setDraft({ ...draft, model: event.target.value })}
                 />

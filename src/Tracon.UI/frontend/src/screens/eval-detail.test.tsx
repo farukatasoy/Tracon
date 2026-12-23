@@ -497,8 +497,12 @@ describe('EvalSuiteDetailScreen', () => {
     const arrange = ({
       origin = 'Code',
       definition = { model: { provider: 'openai', model: 'gpt-a' } } as unknown,
+      descriptorModel = null as unknown,
       cases = [storedCase('one'), storedCase('two')],
       runs = [] as unknown[],
+      versions = [{ version: 2 }, { version: 1 }] as unknown[],
+      providers = [{ name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] }] as unknown[],
+      refusal = null as string | null,
     } = {}): { sent: () => unknown[] } => {
       const sent: unknown[] = [];
 
@@ -506,17 +510,19 @@ describe('EvalSuiteDetailScreen', () => {
         fixture('GET', 'api/evals/:name', { name: 'support-eval', description: null, agentName: 'support', checks: [] }),
         fixture('GET', 'api/evals/:name/cases', cases),
         fixture('GET', 'api/evals/:name/runs', runs),
-        fixture('GET', 'api/agents/:name', { descriptor: { name: 'support', origin, model: null }, definition, isEditable: false }),
-        fixture('GET', 'api/agents/:name/versions', [{ version: 2 }, { version: 1 }]),
-        fixture('GET', 'api/models', [{ name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] }]),
-        {
-          method: 'POST',
-          pattern: 'api/evals/:name/run',
-          handler: (_params, _url, body) => {
-            sent.push(body);
-            return run('33333333-3333-3333-3333-333333333333', 'Pending', '2026-01-01T00:00:00Z');
-          },
-        },
+        fixture('GET', 'api/agents/:name', { descriptor: { name: 'support', origin, model: descriptorModel }, definition, isEditable: false }),
+        fixture('GET', 'api/agents/:name/versions', versions),
+        fixture('GET', 'api/models', providers),
+        refusal === null
+          ? {
+              method: 'POST',
+              pattern: 'api/evals/:name/run',
+              handler: (_params, _url, body) => {
+                sent.push(body);
+                return run('33333333-3333-3333-3333-333333333333', 'Pending', '2026-01-01T00:00:00Z');
+              },
+            }
+          : fixture('POST', 'api/evals/:name/run', { title: 'Model cannot be changed', detail: refusal }, 400),
       ]);
 
       return { sent: () => sent };
@@ -589,7 +595,62 @@ describe('EvalSuiteDetailScreen', () => {
       expect(sent()[0]).toEqual({ agentVersion: 1 });
     });
 
-    it('offers no model for an agent that has no definition', async () => {
+    it('offers a model for a definition source agent, whose definition the detail does not return', async () => {
+      const { sent } = arrange({ origin: 'Custom', definition: null, descriptorModel: { provider: 'openai', model: 'gpt-a' } });
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-model'), 'gpt-b');
+
+      expect(screen.getByTestId('eval-options-model').getAttribute('placeholder')).toBe('gpt-a');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+      await expect.poll(() => sent().length).toBe(1);
+
+      expect(sent()[0]).toEqual({ modelId: 'gpt-b' });
+    });
+
+    it('shows what the server says when an agent source built the agent itself', async () => {
+      arrange({
+        origin: 'Custom',
+        definition: null,
+        refusal: "'support' has no definition Tracon compiles, so its model cannot be changed.",
+      });
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-model'), 'gpt-b');
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+
+      expect(await screen.findByText(/has no definition Tracon compiles, so its model cannot be changed/)).toBeDefined();
+    });
+
+    it('offers the model and suggestions of the chosen version, not of the current one', async () => {
+      arrange({
+        origin: 'Database',
+        versions: [
+          { version: 2, model: { provider: 'openai', model: 'gpt-a' } },
+          { version: 1, model: { provider: 'anthropic', model: 'claude-x' } },
+        ],
+        providers: [
+          { name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] },
+          { name: 'anthropic', models: [{ name: 'claude-x' }, { name: 'claude-y' }] },
+        ],
+      });
+
+      await openOptions();
+      await screen.findByRole('option', { name: 'v1' });
+      await userEvent.selectOptions(screen.getByTestId('eval-options-version'), '1');
+
+      const input = screen.getByTestId('eval-options-model');
+      await expect.poll(() => input.getAttribute('placeholder')).toBe('claude-x');
+
+      expect(screen.getByText(/A model of the provider anthropic/)).toBeDefined();
+      expect([...document.querySelectorAll('#eval-options-models option')].map((option) => option.getAttribute('value'))).toEqual([
+        'claude-x',
+        'claude-y',
+      ]);
+    });
+
+    it('offers no model for a factory agent', async () => {
       arrange({ definition: null });
 
       await openOptions();
