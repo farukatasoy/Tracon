@@ -110,6 +110,7 @@ const DEFAULT_COLLECTION_ROUTES = [
   'api/mcp-servers',
   'api/mcp-servers/:name/prompts',
   'api/mcp-servers/:name/resources',
+  'api/mcp-servers/:name/skills',
   'api/approvals/pending',
   'api/approvals/rules',
   'api/audit',

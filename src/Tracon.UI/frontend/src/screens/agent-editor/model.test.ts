@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentDefinition } from '../../lib/server-types';
 import { enAgents } from '../../locales/en/agents';
 import { trAgents } from '../../locales/tr/agents';
+import { uneditedSettings } from './advanced-fields';
 import { emptyForm, fromDefinition, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, withModes } from './model';
 
 describe('withDefaultProvider', () => {
@@ -453,5 +454,212 @@ describe('framework provider settings', () => {
     };
 
     expect(toRequest(form).memory).toBeNull();
+  });
+});
+
+// The fields the Advanced section edits. A save is a full replace, so each of them must come back from the
+// form as the server stored it, whatever its shape, unless the person changed it.
+describe('advanced fields', () => {
+  const stored = {
+    name: 'advanced',
+    displayName: ' Advanced agent ',
+    description: 'Answers.\n',
+    instructions: 'Greet {{who}}.\n',
+    instructionsByCulture: { tr: '  Selamla.  ' },
+    model: {
+      provider: 'openai',
+      model: 'configured-model',
+      fallbacks: [],
+      providerSettings: {},
+      responseFormat: { kind: 'Json', schemaName: ' unused ' },
+      responseCache: { enabled: false, lifetime: '00:05:00' },
+    },
+    toolNames: [],
+    skillNames: [],
+    extensionNames: [],
+    callableAgents: [],
+    mcpResourceUris: ['docs:file:///a.md', 'no-separator', 'docs:'],
+    metadata: { text: 'a', count: 3, nested: { list: [1, null] }, flag: false, none: null, numeric: '7' },
+    parameters: [
+      { name: 'who', kind: 'Text', required: true, defaultValue: '', description: '' },
+      { name: 'n', kind: 'Number', required: false, defaultValue: null, description: null },
+      { name: 'b', kind: 'Boolean', required: false },
+    ],
+    sharedInstructionsName: null,
+    origin: 'Database',
+    version: 1,
+  } as unknown as AgentDefinition;
+
+  const form = () => fromDefinition(stored);
+
+  it('sends every advanced field back as stored when nothing is changed', () => {
+    const request = toRequest(form());
+
+    expect(request.parameters).toStrictEqual(stored.parameters);
+    expect(request.metadata).toStrictEqual(stored.metadata);
+    expect(request.mcpResourceUris).toStrictEqual(stored.mcpResourceUris);
+    expect(request.sharedInstructionsName).toBeNull();
+    expect(request.model.providerSettings).toStrictEqual({});
+    expect(request.model.responseCache).toStrictEqual({ enabled: false, lifetime: '00:05:00' });
+    expect(request.model.responseFormat).toStrictEqual(stored.model.responseFormat);
+  });
+
+  // The editor used to trim these on every save, so opening an agent and saving it rewrote the text.
+  it('sends an untouched text field as stored, spaces and line ends included', () => {
+    const request = toRequest(form());
+
+    expect(request.displayName).toBe(' Advanced agent ');
+    expect(request.description).toBe('Answers.\n');
+    expect(request.instructions).toBe('Greet {{who}}.\n');
+    expect(request.instructionsByCulture).toStrictEqual({ tr: '  Selamla.  ' });
+  });
+
+  it('trims a text field that was changed', () => {
+    const changed = { ...form(), instructions: '  Greet {{who}} warmly.  ', description: ' Answers fast. ', displayName: '' };
+
+    expect(toRequest(changed).instructions).toBe('Greet {{who}} warmly.');
+    expect(toRequest(changed).description).toBe('Answers fast.');
+    expect(toRequest(changed).displayName).toBeNull();
+  });
+
+  it('keeps a stored empty shared block name, and clears one that was picked', () => {
+    const empty = fromDefinition({ ...stored, sharedInstructionsName: '' });
+
+    expect(toRequest(empty).sharedInstructionsName).toBe('');
+    expect(toRequest({ ...form(), sharedInstructionsName: 'house-style' }).sharedInstructionsName).toBe('house-style');
+  });
+
+  it('writes provider settings from the text and keeps the stored ones while the text is not a JSON object', () => {
+    const settings = { 'anthropic.promptCaching': true, 'anthropic.thinking': { budget: 1024 } };
+    const loaded = fromDefinition({ ...stored, model: { ...stored.model, providerSettings: settings } } as never);
+
+    expect(toRequest(loaded).model.providerSettings).toStrictEqual(settings);
+    expect(toRequest({ ...loaded, providerSettings: '{"openai.store": false}' }).model.providerSettings).toStrictEqual({ 'openai.store': false });
+    expect(toRequest({ ...loaded, providerSettings: '  ' }).model.providerSettings).toStrictEqual({});
+
+    for (const text of ['{', '[1]', '7', '"text"', 'null']) {
+      expect(toRequest({ ...loaded, providerSettings: text }).model.providerSettings, text).toStrictEqual(settings);
+    }
+  });
+
+  it('turns the response cache off without losing its lifetime, and reads seconds or a time span', () => {
+    const loaded = form();
+
+    expect(toRequest({ ...loaded, responseCache: { ...loaded.responseCache, enabled: true } }).model.responseCache)
+      .toStrictEqual({ enabled: true, lifetime: '00:05:00' });
+    expect(toRequest({ ...loaded, responseCacheLifetime: '90' }).model.responseCache)
+      .toStrictEqual({ enabled: false, lifetime: '00:01:30' });
+    expect(toRequest({ ...loaded, responseCacheLifetime: '1.00:00:00' }).model.responseCache)
+      .toStrictEqual({ enabled: false, lifetime: '1.00:00:00' });
+    // Empty leaves the lifetime out, so the server's default applies.
+    expect(toRequest({ ...loaded, responseCacheLifetime: '' }).model.responseCache).toStrictEqual({ enabled: false });
+    // Text that is not a length, and zero, keep what is stored: Save is off while the field says so.
+    expect(toRequest({ ...loaded, responseCacheLifetime: 'soon' }).model.responseCache)
+      .toStrictEqual({ enabled: false, lifetime: '00:05:00' });
+    expect(toRequest({ ...loaded, responseCacheLifetime: '0' }).model.responseCache)
+      .toStrictEqual({ enabled: false, lifetime: '00:05:00' });
+  });
+
+  it('keeps the type of an untouched metadata value and reads an edited one by its row', () => {
+    const loaded = form();
+    const rows = loaded.metadata.map((row) => (row.key === 'count' ? { ...row, value: '4' } : row));
+
+    expect(toRequest({ ...loaded, metadata: rows }).metadata).toStrictEqual({ ...(stored.metadata as object), count: 4 });
+    expect(
+      toRequest({ ...loaded, metadata: [{ key: 'owner', value: '{"a":1}', json: false }] }).metadata,
+    ).toStrictEqual({ owner: '{"a":1}' });
+    expect(toRequest({ ...loaded, metadata: [{ key: '', value: '', json: false }] }).metadata).toStrictEqual({});
+  });
+
+  it('writes a resource as server and URI, and drops a row that was cleared', () => {
+    const loaded = form();
+    const rows = [
+      { ...loaded.mcpResources[0]!, uri: 'file:///b.md' },
+      { ...loaded.mcpResources[1]!, server: '', uri: '' },
+      loaded.mcpResources[2]!,
+      { server: ' wiki ', uri: ' wiki://home ', source: null },
+      { server: '', uri: '', source: null },
+    ];
+
+    expect(toRequest({ ...loaded, mcpResources: rows }).mcpResourceUris)
+      .toStrictEqual(['docs:file:///b.md', 'docs:', 'wiki:wiki://home']);
+  });
+
+  it('keeps a harness instruction typed or cleared in the form', () => {
+    const loaded = fromDefinition({ ...stored, harness: { harnessInstructions: 'Plan first.' } } as never);
+
+    expect(toRequest(loaded).harness?.harnessInstructions).toBe('Plan first.');
+    expect(toRequest({ ...loaded, harness: { ...loaded.harness, harnessInstructions: null } }).harness?.harnessInstructions).toBeNull();
+  });
+
+  it('leaves only the sub-agent settings without a control', () => {
+    expect(Object.keys(emptyForm.preserved)).toStrictEqual(['subAgents']);
+  });
+});
+
+describe('settings the screen does not edit', () => {
+  const base = {
+    name: 'tuned',
+    model: { provider: 'openai', model: 'configured-model' },
+    toolNames: [],
+    skillNames: [],
+    callableAgents: [],
+  } as unknown as AgentDefinition;
+
+  it('names nothing for a definition that sets none of them', () => {
+    expect(uneditedSettings(fromDefinition(base))).toStrictEqual([]);
+    expect(
+      uneditedSettings(
+        fromDefinition({
+          ...base,
+          subAgents: { callMode: 'Tool', childDeadline: null, waitTimeout: null },
+          harness: { disableAgentSkillsProvider: false, disableAgentModeProvider: false, disableWebSearch: false },
+          memory: { enableConversationMemory: true, conversationMemoryMaxResults: null },
+          compaction: {
+            strategy: 'Summarization',
+            summarizationModel: { provider: 'openai', model: 'm', providerSettings: {}, fallbacks: [], toolLoop: { allowConcurrentToolCalls: false } },
+          },
+        } as never),
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it('names each stored setting that no control shows', () => {
+    const names = uneditedSettings(
+      fromDefinition({
+        ...base,
+        subAgents: { childDeadline: '00:00:10', waitTimeout: '00:00:30' },
+        harness: {
+          maxOutputTokens: 100,
+          disableAgentSkillsProvider: true,
+          disableAgentModeProvider: true,
+          disableWebSearch: true,
+          loop: { criteria: [{ kind: 'todoCompletion', modes: ['plan'] }] },
+        },
+        memory: { conversationMemoryMaxResults: 5, enableConversationMemory: true },
+        compaction: {
+          strategy: 'Summarization',
+          maxContextWindowTokens: 1000,
+          minimumPreservedTurns: 2,
+          summarizationModel: { provider: 'openai', model: 'm', temperature: 0.5 },
+        },
+        workspace: { enabled: false, readOnly: true },
+      } as never),
+    );
+
+    expect(names).toStrictEqual([
+      'subAgents.childDeadline',
+      'subAgents.waitTimeout',
+      'harness.maxOutputTokens',
+      'harness.disableAgentSkillsProvider',
+      'harness.disableAgentModeProvider',
+      'harness.disableWebSearch',
+      'harness.loop.criteria.modes',
+      'memory.conversationMemoryMaxResults',
+      'compaction.minimumPreservedTurns',
+      'compaction.maxContextWindowTokens',
+      'compaction.summarizationModel.temperature',
+      'workspace.readOnly',
+    ]);
   });
 });

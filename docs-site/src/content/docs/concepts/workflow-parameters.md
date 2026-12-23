@@ -23,7 +23,8 @@ flowchart LR
 A stored workflow can declare run parameters, the same `AgentParameter` an agent
 declares (name, kind, `Required`, `DefaultValue`, `Description`). The values a run
 supplies reach every agent step, so one definition serves many tones, voices or
-customers without being copied:
+customers without being copied. In the console, declare them under **Advanced** in the
+workflow editor, and the run panel asks for the values. Over HTTP:
 
 ```bash
 curl -sS -X PUT http://localhost:5081/tracon/api/workflows/podcast \

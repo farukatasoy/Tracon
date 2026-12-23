@@ -125,6 +125,8 @@ export const trWorkflows: Pick<Messages, keyof typeof enWorkflows> = {
   "workflowEditor.moveDownAgent": "{agent} agent'ını aşağı taşı",
   "workflowEditor.removeAgent": "{agent} agent'ını kaldır",
   "workflowEditor.kindLocked": "Fonksiyon node'ları, step zaman aşımları ve sabitlenmiş agent sürümleri yalnız Sequential zincirde çalışır.",
+  "workflowEditor.advanced": "Gelişmiş",
+  "workflowEditor.parametersHint": "Bu workflow'un bir run'ının verdiği değerler. Her agent adımı kendi parametrelerinin adlandırdığı değerleri alır. Run paneli bunları sorar.",
   "workflowEditor.addFunction": 'Fonksiyon ekleyin…',
   "workflowEditor.functionsFailed": 'Fonksiyon listesi yüklenemedi.',
   "workflowEditor.moveUpFunction": '{name} fonksiyonunu yukarı taşı',

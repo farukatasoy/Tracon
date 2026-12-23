@@ -121,7 +121,9 @@ With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
 one row per skill, with the server, the skill name and an optional content pin of its `SKILL.md`.
-Saving refuses such a row together with *Read skills without approval*. The approval card of
+The name is picked from the skills the server publishes, and picking one pins the content it
+publishes now; **Pin current version** moves a stored pin forward. When the server does not
+answer, you type the name. Saving refuses such a row together with *Read skills without approval*. The approval card of
 such a skill names the server and has no *do not ask again* box.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
@@ -159,7 +161,29 @@ panel does on purpose:
 The instructions panel also holds a culture-keyed section: add a culture tag
 (`tr`, `de`, ...) with its own instructions text, and a run requesting that
 culture picks it up (see [Culture-keyed instructions](/concepts/agents/#culture-keyed-instructions)).
-The version diff screen shows each culture's text as its own section.
+The version diff screen shows each culture's text as its own section. With harness features
+on, the harness panel also takes your own harness instructions.
+
+The **Advanced** group at the end holds the settings most agents do not use. It is closed
+until the definition has one of them:
+
+- **Run parameters.** One row each: the name, the type (`Text`, `Number` or `Boolean`),
+  whether a run must supply it, a description and a default. A box says whether the row has
+  a default, because an empty default and no default differ: without one, a required value
+  has to come from the run. The playground asks for the values. Once the agent declares a
+  parameter, **Validate** and **Save** refuse a `{{name}}` that no row declares.
+- **Shared instructions block.** A list of the stored agents that use no block of their own
+  ([Shared instructions blocks](/concepts/agents/#shared-instructions-blocks)).
+- **MCP resources.** A server and a resource URI per row, the URI picked from what the server
+  publishes. When the server does not answer, you type the URI.
+- **Additional provider settings.** A JSON object. Save, Validate and Retry wait while the
+  text is not one. A key the provider does not read is refused when the agent is saved, and
+  the message lists the keys it does.
+- **Response cache.** On or off, with a lifetime in seconds or `hh:mm:ss`.
+- **Metadata.** Key and value rows. A value is text unless its **JSON** box is ticked.
+
+A setting that the definition holds and that no control shows, such as a sub-agent wait limit,
+is named above the form.
 
 ## Playground
 
@@ -345,8 +369,8 @@ nodes light up live while a workflow runs.
 
 When the workflow declares parameters, the run panel renders the same form the
 playground does — one field per parameter, Run disabled while a required one is empty —
-and sends the values with the message. The editor keeps the schema across a save but does
-not change it yet; create or change it with `PUT /api/workflows/{name}`.
+and sends the values with the message. Declare and change them in the editor's **Advanced**
+group, with the same rows as an agent's parameters.
 
 When a run waits for a person, a card under the run panel asks for the answer the request
 needs: a yes or no, text, JSON, or a plan to approve or send back. A tool call that waits
@@ -725,23 +749,25 @@ for the full walkthrough, including how the widget runs a client-side tool.
 
 Every editor saves with a full replace, so each one sends back every field it
 loaded, including the fields it has no control for. Saving without a change leaves
-the record as it was. The header maps of a webhook or an MCP server are the one case
-where the console leaves a field out: the API keeps a map that a save does not send.
+the record as it was; the agent and workflow editors send a text field nobody changed
+back with its spaces and line ends. The header maps of a webhook or an MCP server are the
+one case where the console leaves a field out: the API keeps a map that a save does not
+send.
 
-- The agent editor supports structured output, harness settings including the
-  loop and the operating modes, compaction, the text search timing, the skill instruction, and
-  conversation memory (one box and the search choice). It has no
-  control for provider-specific `ProviderSettings`, static `McpResourceUris`, a Knowledge
-  vector binding, the search limit of conversation memory, or a `todoCompletion`
-  criterion's `modes`. It keeps them as they are; change them through code or the
+- The agent editor has no control for a few settings: the wait limits of sub-agents,
+  the harness output token limit, the harness switches that turn off its skill and mode
+  providers, the search limit of conversation memory, and a `todoCompletion` criterion's
+  `modes`. It keeps them as they are and names them above the form; change them through
+  code or the management HTTP API.
+- It also has none for a Knowledge vector binding.
+- A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
+  browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.
 - The seed field takes a whole number from -9007199254740991 to 9007199254740991, the range a
   browser number holds exactly. A larger seed is refused in the form, never rounded and sent.
   The API stores a 64-bit seed, so a stored seed beyond the range is read rounded: the field
   shows the error, and the agent cannot be saved until you replace the seed or clear it.
   Set a larger seed through code or the management HTTP API.
-- The workflow editor keeps a workflow's run parameter schema as it is and has no control
-  for it. Change the schema with `PUT /api/workflows/{name}`.
 - A quota's agent and period identify the rule, so they are locked while you edit
   it. To move a rule, delete it and add a new one.
 

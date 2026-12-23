@@ -577,7 +577,8 @@ approval: `run_skill_script` still asks.
 
 An agent can also load a skill that a registered MCP server publishes through the MCP Skills
 extension. Name it by server and skill name in `McpSkills` (the request field `mcpSkills`, or
-the "MCP skills" rows of the console). It needs `UseMcp()`; without it the agent does not build.
+the "MCP skills" rows of the console, where you pick a published skill and its content is pinned).
+It needs `UseMcp()`; without it the agent does not build.
 
 ```csharp
 var support = new AgentDefinition

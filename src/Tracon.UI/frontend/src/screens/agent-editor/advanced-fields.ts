@@ -1,0 +1,352 @@
+import type {
+  AgentDefinitionRequest,
+  CompactionSettings,
+  CompactionStrategyKind,
+  ModelBinding,
+  ResponseCacheSettings,
+} from '@tracon/client';
+import { hasParameterNameProblems } from '../../lib/parameters';
+import { parseTimeout, timeoutText, timeoutValue } from '../../lib/workflow-steps';
+import type { FormState } from './model';
+
+/*
+  The fields of the Advanced section, and how each of them goes from the stored definition into the form
+  and back. A save replaces the whole definition, so every one of them follows one rule: what was not
+  changed goes back exactly as it was stored.
+*/
+
+/** One MCP resource the agent reads: `server:uri` in the definition, two boxes on screen. */
+export interface McpResourceRow {
+  server: string;
+  uri: string;
+  /** The stored string; `null` for a row added here. */
+  source: string | null;
+}
+
+/** The first colon splits: the server name holds none. A string with no colon is all server name. */
+function splitReference(reference: string): { server: string; uri: string } {
+  const separator = reference.indexOf(':');
+
+  return separator < 0
+    ? { server: reference, uri: '' }
+    : { server: reference.slice(0, separator), uri: reference.slice(separator + 1) };
+}
+
+export function fromMcpResource(reference: string): McpResourceRow {
+  return { ...splitReference(reference), source: reference };
+}
+
+/** A row nobody filled in is left out; a half-filled one goes to the server, which refuses it. */
+export function toMcpResourceUris(rows: readonly McpResourceRow[]): string[] {
+  return rows.flatMap((row) => {
+    if (row.source !== null) {
+      const stored = splitReference(row.source);
+
+      if (stored.server === row.server && stored.uri === row.uri) {
+        return [row.source];
+      }
+    }
+
+    const server = row.server.trim();
+    const uri = row.uri.trim();
+
+    return server.length === 0 && uri.length === 0 ? [] : [`${server}:${uri}`];
+  });
+}
+
+/** One metadata entry. A value that is not text is shown as JSON and read back as JSON. */
+export interface MetadataRow {
+  key: string;
+  value: string;
+  json: boolean;
+}
+
+export function metadataRows(metadata: AgentDefinitionRequest['metadata']): MetadataRow[] {
+  return Object.entries(metadata ?? {}).map(([key, value]) =>
+    typeof value === 'string' ? { key, value, json: false } : { key, value: JSON.stringify(value), json: true },
+  );
+}
+
+function sameRows(left: readonly MetadataRow[], right: readonly MetadataRow[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((row, index) => {
+      const other = right[index];
+
+      return other !== undefined && row.key === other.key && row.value === other.value && row.json === other.json;
+    })
+  );
+}
+
+export type MetadataProblem = 'key' | 'duplicate' | 'json';
+
+/** A row with no key and no value is ignored. Rows that are as stored are never faulted. */
+export function metadataProblems(
+  rows: readonly MetadataRow[],
+  stored: AgentDefinitionRequest['metadata'],
+): (MetadataProblem | null)[] {
+  if (stored !== undefined && stored !== null && sameRows(rows, metadataRows(stored))) {
+    return rows.map(() => null);
+  }
+
+  return rows.map((row, index) => {
+    if (row.key.length === 0) {
+      return row.value.length === 0 ? null : 'key';
+    }
+
+    if (rows.some((other, position) => position !== index && other.key === row.key)) {
+      return 'duplicate';
+    }
+
+    return row.json && !parsesAsJson(row.value) ? 'json' : null;
+  });
+}
+
+function parsesAsJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function toMetadata(
+  rows: readonly MetadataRow[],
+  stored: AgentDefinitionRequest['metadata'],
+): AgentDefinitionRequest['metadata'] {
+  if (stored !== undefined && stored !== null && sameRows(rows, metadataRows(stored))) {
+    return stored;
+  }
+
+  // A row that cannot be read keeps the stored map: Save is off while it shows its error.
+  if (metadataProblems(rows, stored).some((problem) => problem !== null)) {
+    return stored ?? {};
+  }
+
+  return Object.fromEntries(
+    rows
+      .filter((row) => row.key.length > 0 || row.value.length > 0)
+      .map((row) => [row.key, row.json ? (JSON.parse(row.value) as unknown) : row.value]),
+  ) as AgentDefinitionRequest['metadata'];
+}
+
+/** Provider settings as editable text; an empty object is an empty box. */
+export function providerSettingsText(settings: ModelBinding['providerSettings']): string {
+  return settings === undefined || settings === null || Object.keys(settings).length === 0
+    ? ''
+    : JSON.stringify(settings, null, 2);
+}
+
+export type ProviderSettingsParse = { ok: true; value: Record<string, unknown> } | { ok: false };
+
+/** An empty box means no settings; anything else must be a JSON object. */
+export function parseProviderSettings(text: string): ProviderSettingsParse {
+  if (text.trim().length === 0) {
+    return { ok: true, value: {} };
+  }
+
+  try {
+    const value = JSON.parse(text) as unknown;
+
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? { ok: true, value: value as Record<string, unknown> }
+      : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export function toProviderSettings(
+  text: string,
+  stored: ModelBinding['providerSettings'],
+): ModelBinding['providerSettings'] {
+  if (stored !== undefined && stored !== null && text === providerSettingsText(stored)) {
+    return stored;
+  }
+
+  const parsed = parseProviderSettings(text);
+
+  // Text that is not an object keeps what is stored: Save is off while it shows its error.
+  return parsed.ok ? (parsed.value as ModelBinding['providerSettings']) : (stored ?? {});
+}
+
+/**
+ * True when the text holds a whole number a JavaScript number cannot keep exactly. The request is
+ * built in the browser, so such a number is rounded before it is sent.
+ */
+export function hasUnsafeInteger(text: string): boolean {
+  const withoutStrings = text.replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const numbers = withoutStrings.match(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
+
+  return numbers.some((token) => /^-?\d+$/.test(token) && !Number.isSafeInteger(Number(token)));
+}
+
+/** Seconds or `[d.]hh:mm:ss`, above zero; empty is the server's default. */
+export function lifetimeValid(text: string): boolean {
+  const parsed = parseTimeout(text);
+
+  return parsed.ok && (parsed.value === null || /[1-9]/.test(parsed.value));
+}
+
+export function toResponseCache(form: FormState): ResponseCacheSettings | null {
+  const cache = form.responseCache;
+
+  if (cache === null) {
+    return null;
+  }
+
+  const stored = form.stored?.model.responseCache?.lifetime ?? null;
+  const text = form.responseCacheLifetime;
+
+  if (text === timeoutText(stored) || !lifetimeValid(text)) {
+    return cache;
+  }
+
+  const next: ResponseCacheSettings = { ...cache };
+  const lifetime = timeoutValue(text, stored);
+
+  if (lifetime === null) {
+    delete next.lifetime;
+  } else {
+    next.lifetime = lifetime;
+  }
+
+  return next;
+}
+
+/** True while a field of the Advanced section shows an error that Save must wait for. */
+export function hasInvalidAdvancedFields(form: FormState): boolean {
+  const lifetimeChanged = form.responseCacheLifetime !== timeoutText(form.stored?.model.responseCache?.lifetime ?? null);
+
+  return (
+    hasParameterNameProblems(form.parameters) ||
+    !parseProviderSettings(form.providerSettings).ok ||
+    (form.responseCache?.enabled === true && lifetimeChanged && !lifetimeValid(form.responseCacheLifetime)) ||
+    metadataProblems(form.metadata, form.stored?.metadata).some((problem) => problem !== null)
+  );
+}
+
+/** The compaction settings the context section shows a control for, per strategy. */
+function compactionControls(strategy: CompactionStrategyKind): ReadonlySet<keyof CompactionSettings> {
+  const controls: (keyof CompactionSettings)[] = [];
+
+  if (strategy !== 'ContextWindow') {
+    controls.push('triggerTokens', 'triggerMessages', 'triggerTurns');
+  }
+
+  if (strategy === 'SlidingWindow' || strategy === 'Pipeline') {
+    controls.push('minimumPreservedTurns');
+  }
+
+  if (strategy === 'Truncation' || strategy === 'ToolResult' || strategy === 'Summarization' || strategy === 'Pipeline') {
+    controls.push('minimumPreservedGroups');
+  }
+
+  if (strategy === 'ContextWindow') {
+    controls.push('maxContextWindowTokens', 'maxOutputTokens', 'toolEvictionThreshold', 'truncationThreshold');
+  }
+
+  if (strategy === 'Summarization' || strategy === 'Pipeline') {
+    controls.push('summarizationPrompt', 'summarizationModel');
+  }
+
+  return new Set(controls);
+}
+
+const COMPACTION_SETTINGS: readonly (keyof CompactionSettings)[] = [
+  'triggerTokens',
+  'triggerMessages',
+  'triggerTurns',
+  'minimumPreservedTurns',
+  'minimumPreservedGroups',
+  'maxContextWindowTokens',
+  'maxOutputTokens',
+  'toolEvictionThreshold',
+  'truncationThreshold',
+  'summarizationPrompt',
+  'summarizationModel',
+];
+
+/** A value that says nothing: absent, off, empty, or an object of such values. */
+function isUnset(value: unknown): boolean {
+  if (value === null || value === undefined || value === false || value === '') {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.length === 0;
+  }
+
+  return typeof value === 'object' && Object.values(value).every(isUnset);
+}
+
+/**
+ * The stored settings that are in force and that no control of the screen shows, by their field name in
+ * the definition. A save keeps them; the screen names them so the person knows they exist.
+ */
+export function uneditedSettings(form: FormState): string[] {
+  const names: string[] = [];
+  const add = (name: string, value: unknown): void => {
+    if (!isUnset(value)) {
+      names.push(name);
+    }
+  };
+
+  add('subAgents.childDeadline', form.preserved.subAgents?.childDeadline);
+  add('subAgents.waitTimeout', form.preserved.subAgents?.waitTimeout);
+
+  // With the harness off, none of its settings is saved.
+  if (form.harnessEnabled) {
+    add('harness.maxOutputTokens', form.harness.maxOutputTokens);
+    add('harness.disableAgentSkillsProvider', form.harness.disableAgentSkillsProvider);
+    add('harness.disableAgentModeProvider', form.harness.disableAgentModeProvider);
+    add('harness.disableWebSearch', form.harness.disableWebSearch);
+    add('harness.loop.criteria.modes', (form.harness.loop?.criteria ?? []).flatMap((criterion) => criterion.modes ?? []));
+  }
+
+  const memory = form.memory;
+
+  add('memory.conversationMemoryMaxResults', memory.conversationMemoryMaxResults);
+
+  if (memory.enableTextSearch !== true) {
+    add('memory.textSearchTime', memory.textSearchTime === 'BeforeEachTurn' ? null : memory.textSearchTime);
+    add('memory.textSearchCitationsPrompt', memory.textSearchCitationsPrompt);
+  }
+
+  if (memory.enableConversationMemory !== true) {
+    add(
+      'memory.conversationMemorySearch',
+      memory.conversationMemorySearch === 'BeforeEachTurn' ? null : memory.conversationMemorySearch,
+    );
+  }
+
+  const strategy = form.compaction.strategy;
+
+  if (strategy !== 'None') {
+    const controls = compactionControls(strategy);
+
+    for (const setting of COMPACTION_SETTINGS) {
+      if (!controls.has(setting)) {
+        add(`compaction.${setting}`, form.compaction[setting]);
+      }
+    }
+
+    // The summarization model has a provider and a model box only.
+    if (controls.has('summarizationModel')) {
+      for (const [key, value] of Object.entries(form.compaction.summarizationModel ?? {})) {
+        if (key !== 'provider' && key !== 'model') {
+          add(`compaction.summarizationModel.${key}`, value);
+        }
+      }
+    }
+  }
+
+  if (form.workspace.enabled !== true) {
+    add('workspace.readOnly', form.workspace.readOnly);
+    add('workspace.disableReadApproval', form.workspace.disableReadApproval);
+  }
+
+  return names;
+}

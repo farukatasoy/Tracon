@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { useT } from '../lib/i18n';
+import { hasParameterNameProblems } from '../lib/parameters';
 import { useNavigate } from '../lib/router';
+import { keepStored } from '../lib/stored-text';
+import { useAutoOpen } from '../lib/use-auto-open';
+import { ParameterSchemaEditor } from '../components/parameter-schema-editor';
 import {
   Badge,
   Button,
@@ -64,9 +68,7 @@ interface Draft {
    */
   steps: Step[];
   /**
-   * The run parameters the workflow declares - carried, never edited here
-   * The console has no schema editor yet; the agent editor treats its
-   * own `parameters` the same way.
+   * The run parameters the workflow declares, edited in the Advanced group.
    *
    * 🚨 `PUT /api/workflows/{name}` is a full replace: a save that did
    * not send them back would erase the schema, and the next run would be
@@ -183,6 +185,7 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
   });
 
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [advancedOpen, setAdvancedOpen] = useAutoOpen(draft.parameters.length > 0);
 
   // What the server holds now, so the screen can say when a save changes it.
   const loaded = useMemo(
@@ -228,9 +231,11 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
 
   const save = useMutation({
     mutationFn: async () => {
+      // A text the person did not change goes back exactly as stored.
+      const stored = existing.data;
       const body: WorkflowSaveRequest = {
-        displayName: blank(draft.displayName),
-        description: blank(draft.description),
+        displayName: keepStored(draft.displayName, stored?.displayName),
+        description: keepStored(draft.description, stored?.description),
         kind: draft.kind,
         ...chainBody(draft.kind, draft.steps),
         parameters: draft.parameters,
@@ -238,9 +243,10 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
         // Fields that belong to another pattern are sent as null, not as an
         // empty string: the server rejects a value that the chosen pattern does
         // not use, and "" is a value.
-        managerAgentName: draft.kind === 'Magentic' ? blank(draft.managerAgentName) : null,
+        managerAgentName: draft.kind === 'Magentic' ? keepStored(draft.managerAgentName, stored?.managerAgentName) : null,
         maxIterations: numberOrNull(draft.maxIterations),
-        handoffInstructions: draft.kind === 'Handoff' ? blank(draft.handoffInstructions) : null,
+        handoffInstructions:
+          draft.kind === 'Handoff' ? keepStored(draft.handoffInstructions, stored?.handoffInstructions) : null,
         handoffs: handoffsBody(draft.kind, draft.handoffs),
         maxHandoffs: draft.kind === 'Handoff' ? numberOrNull(draft.maxHandoffs) : null,
         maxStalls: draft.kind === 'Magentic' ? numberOrNull(draft.maxStalls) : null,
@@ -319,6 +325,7 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
     hasInvalidTimeouts(draft.steps) ||
     stranded ||
     hasUnfinishedHandoff(draft.kind, draft.handoffs) ||
+    hasParameterNameProblems(draft.parameters) ||
     !parseTimeout(draft.runTimeout).ok ||
     !parseTimeout(draft.requestTimeout).ok ||
     (draft.kind === 'Magentic' && draft.managerAgentName.trim().length === 0);
@@ -594,6 +601,26 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
             </Field>
           </div>
         </Panel>
+
+        <Panel>
+          <details
+            open={advancedOpen}
+            onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+            data-testid="advanced-settings"
+          >
+            <summary className="hover:bg-raised cursor-pointer rounded-surface px-4 py-2 text-section font-semibold tracking-tight">
+              {t('workflowEditor.advanced')}
+            </summary>
+            <div className="border-t border-line p-4">
+              <p className="mb-1 text-sm font-medium text-muted">{t('parameterSchema.title')}</p>
+              <p className="mb-3 text-sm text-muted">{t('workflowEditor.parametersHint')}</p>
+              <ParameterSchemaEditor
+                parameters={draft.parameters}
+                onChange={(parameters) => setDraft({ ...draft, parameters })}
+              />
+            </div>
+          </details>
+        </Panel>
       </div>
     </>
   );
@@ -735,10 +762,6 @@ function ChainNotices({
       )}
     </div>
   );
-}
-
-function blank(value: string): string | null {
-  return value.trim().length === 0 ? null : value.trim();
 }
 
 function numberOrNull(value: string): number | null {

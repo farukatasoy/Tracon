@@ -175,6 +175,24 @@ export function HarnessSection({
                 </label>
               ))}
             </div>
+            <div className="sm:col-span-2">
+              <Field label={t('fields.harnessInstructions')} hint={t('agentEditor.harnessInstructionsHint')}>
+                <TextArea
+                  data-testid="agent-harness-instructions"
+                  rows={3}
+                  value={form.harness.harnessInstructions ?? ''}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      harness: {
+                        ...form.harness,
+                        harnessInstructions: event.target.value.length > 0 ? event.target.value : null,
+                      },
+                    })
+                  }
+                />
+              </Field>
+            </div>
             {form.harness.disableAgentModeProvider !== true && (
               <div className="sm:col-span-2">
                 <ModeList form={form} setForm={setForm} />

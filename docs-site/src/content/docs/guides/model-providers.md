@@ -85,8 +85,8 @@ Use a current model name from the provider. Tracon does not pin one for you.
 Provider registration is host configuration, not a console operation. The console
 never accepts or displays provider secrets; its Models screen shows the catalog and
 cached health of the providers the host registered. The agent editor selects a provider
-and model but does not edit `ProviderSettings`: set vendor-specific keys in code or
-through the management HTTP API.
+and model, and takes vendor-specific `ProviderSettings` as a JSON object under
+**Advanced**.
 
 ## Live voice providers
 
@@ -442,8 +442,8 @@ JSON schema, and not its tools. See
 provider, such as `anthropic.promptCaching` left over after a provider switch, is
 rejected too. `POST /api/agents/validate` reports it as `invalid_setting` at
 `model.providerSettings`, saving the definition returns `400`, and an agent defined in
-code fails compilation. The console does not edit `providerSettings`; remove a stray
-key through the HTTP API or in code.
+code fails compilation. Remove a stray key in the console's agent editor (**Advanced**),
+through the HTTP API, or in code.
 
 A provider you write adds nothing to the schema report of `POST /api/agents/validate` until it states
 one: implement `IResponseSchemaSupport` next to `IModelProvider`.

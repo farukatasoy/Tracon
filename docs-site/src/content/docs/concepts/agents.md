@@ -89,6 +89,9 @@ stay quiet, an agent that declares no parameters is not checked at all, and ever
 `InstructionsByCulture` variant is. A declared parameter that no placeholder uses is not an error and
 produces no message either.
 
+The console's agent editor declares parameters under **Advanced**, and the playground asks for
+their values.
+
 A run supplies values on the `parameters` field of `POST /api/agents/{name}/run` (and
 `/estimate`, which checks the same values without calling a model). A required
 parameter with no value and no `DefaultValue` stops the run before it starts, and
@@ -258,6 +261,9 @@ new AgentDefinition { Name = "house-rules", Model = new ModelBinding { Provider 
 // The reference:
 new AgentDefinition { Name = "support", Model = new ModelBinding { Provider = "openai", Model = "…" }, SharedInstructionsName = "house-rules", Instructions = "Answer billing questions." }
 ```
+
+The console's agent editor picks the block under **Advanced**, from the stored agents that use
+no block of their own.
 
 Because it is saved through the same store as any other definition, a block gets
 versioning, tenancy, and the audit trail for free. A block cannot reference another

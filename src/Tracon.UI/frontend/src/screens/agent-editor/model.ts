@@ -1,6 +1,7 @@
 import type {
   AgentDefinitionRequest,
   AgentModeSettings,
+  AgentParameter,
   AgentResponseFormat,
   CompactionSettings,
   CompactionStrategyKind,
@@ -9,12 +10,26 @@ import type {
   MemorySettings,
   ModelBinding,
   ModelFallback,
+  ResponseCacheSettings,
   SkillSettings,
   WorkspaceSettings,
 } from '@tracon/client';
 // The definition READ back from the server, not the generated shape: the
 // generated one marks fields optional that a response always carries.
 import type { AgentDefinition, CallableAgentReference } from '../../lib/server-types';
+import { keepStored } from '../../lib/stored-text';
+import { timeoutText } from '../../lib/workflow-steps';
+import {
+  fromMcpResource,
+  metadataRows,
+  providerSettingsText,
+  toMcpResourceUris,
+  toMetadata,
+  toProviderSettings,
+  toResponseCache,
+  type McpResourceRow,
+  type MetadataRow,
+} from './advanced-fields';
 
 export const REASONING_EFFORTS = ['', 'None', 'Low', 'Medium', 'High', 'ExtraHigh'] as const;
 
@@ -135,26 +150,20 @@ export interface McpSkillRow {
  * moving it out of here into `FormState` proper, not widening this type.
  */
 export interface PreservedFields {
+  /** The wait limits; the call mode has a control of its own. */
   subAgents: AgentDefinitionRequest['subAgents'];
-  mcpResourceUris: AgentDefinitionRequest['mcpResourceUris'];
-  metadata: AgentDefinitionRequest['metadata'];
-  parameters: AgentDefinitionRequest['parameters'];
-  sharedInstructionsName: AgentDefinitionRequest['sharedInstructionsName'];
-  providerSettings: ModelBinding['providerSettings'];
-  responseCache: ModelBinding['responseCache'];
 }
 
 export const emptyPreserved: PreservedFields = {
   subAgents: null,
-  mcpResourceUris: [],
-  metadata: {},
-  parameters: [],
-  sharedInstructionsName: null,
-  providerSettings: {},
-  responseCache: null,
 };
 
 export interface FormState {
+  /**
+   * The definition as it was loaded; `null` for a new agent. A field the person did not change goes back
+   * as it was stored: the form trims text, and it holds some values in a shape of its own.
+   */
+  stored: AgentDefinition | null;
   name: string;
   displayName: string;
   description: string;
@@ -203,10 +212,20 @@ export interface FormState {
   memory: MemorySettings;
   persistPartialMessagesOnCancellation: boolean;
   allowMessageInjection: boolean;
+  parameters: AgentParameter[];
+  sharedInstructionsName: string | null;
+  mcpResources: McpResourceRow[];
+  /** The provider settings as JSON text; empty means none. */
+  providerSettings: string;
+  responseCache: ResponseCacheSettings | null;
+  /** The cache lifetime as typed: seconds or `[d.]hh:mm:ss`. */
+  responseCacheLifetime: string;
+  metadata: MetadataRow[];
   preserved: PreservedFields;
 }
 
 export const emptyForm: FormState = {
+  stored: null,
   name: '',
   displayName: '',
   description: '',
@@ -252,6 +271,13 @@ export const emptyForm: FormState = {
   memory: emptyMemory,
   persistPartialMessagesOnCancellation: false,
   allowMessageInjection: false,
+  parameters: [],
+  sharedInstructionsName: null,
+  mcpResources: [],
+  providerSettings: '',
+  responseCache: null,
+  responseCacheLifetime: '',
+  metadata: [],
   preserved: emptyPreserved,
 };
 
@@ -296,6 +322,12 @@ function toSeed(text: string): number | null {
 }
 
 function toResponseFormat(form: FormState): AgentResponseFormat | null {
+  const stored = form.stored?.model.responseFormat;
+
+  if (stored !== undefined && stored !== null && isUntouchedResponseFormat(form, stored)) {
+    return stored;
+  }
+
   if (form.responseFormatKind === '') {
     return null;
   }
@@ -313,6 +345,22 @@ function toResponseFormat(form: FormState): AgentResponseFormat | null {
     schemaDescription:
       form.responseFormatSchemaDescription.trim().length > 0 ? form.responseFormatSchemaDescription.trim() : null,
   };
+}
+
+/** True when every box of the response format still holds what the stored format put there. */
+function isUntouchedResponseFormat(form: FormState, stored: AgentResponseFormat): boolean {
+  return (
+    form.responseFormatKind === stored.kind &&
+    form.responseFormatSchema === responseSchemaText(stored) &&
+    form.responseFormatSchemaName === (stored.schemaName ?? '') &&
+    form.responseFormatSchemaDescription === (stored.schemaDescription ?? '')
+  );
+}
+
+function responseSchemaText(format: AgentResponseFormat | null | undefined): string {
+  return format?.schema !== undefined && format.schema !== null
+    ? JSON.stringify(format.schema, null, 2)
+    : DEFAULT_SCHEMA_TEXT;
 }
 
 /**
@@ -359,16 +407,16 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     fallbacks: form.fallbacks.filter(
       (fallback) => fallback.provider.trim().length > 0 && fallback.model.trim().length > 0,
     ),
-    providerSettings: form.preserved.providerSettings,
-    responseCache: form.preserved.responseCache,
+    providerSettings: toProviderSettings(form.providerSettings, form.stored?.model.providerSettings),
+    responseCache: toResponseCache(form),
   };
 
   return {
     name: form.name.trim(),
-    displayName: form.displayName.trim().length > 0 ? form.displayName.trim() : null,
-    description: form.description.trim().length > 0 ? form.description.trim() : null,
-    instructions: form.instructions.trim().length > 0 ? form.instructions.trim() : null,
-    instructionsByCulture: toInstructionsByCulture(form.instructionsByCulture),
+    displayName: keepStored(form.displayName, form.stored?.displayName),
+    description: keepStored(form.description, form.stored?.description),
+    instructions: keepStored(form.instructions, form.stored?.instructions),
+    instructionsByCulture: toInstructionsByCulture(form.instructionsByCulture, form.stored?.instructionsByCulture),
     model,
     toolNames: form.toolNames,
     skillNames: form.skillNames,
@@ -381,10 +429,10 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     compaction: form.compaction.strategy === 'None' ? null : toCompaction(form),
     memory: memoryIsOn(form.memory) ? form.memory : null,
     subAgents: toSubAgents(form),
-    mcpResourceUris: form.preserved.mcpResourceUris,
-    metadata: form.preserved.metadata,
-    parameters: form.preserved.parameters,
-    sharedInstructionsName: form.preserved.sharedInstructionsName,
+    mcpResourceUris: toMcpResourceUris(form.mcpResources),
+    metadata: toMetadata(form.metadata, form.stored?.metadata),
+    parameters: form.parameters,
+    sharedInstructionsName: form.sharedInstructionsName,
     persistPartialMessagesOnCancellation: form.persistPartialMessagesOnCancellation,
     allowMessageInjection: form.allowMessageInjection,
   };
@@ -400,14 +448,12 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
  */
 export function fromDefinition(definition: AgentDefinition): FormState {
   return {
+    stored: definition,
     name: definition.name,
     displayName: definition.displayName ?? '',
     description: definition.description ?? '',
     instructions: definition.instructions ?? '',
-    instructionsByCulture: Object.entries(definition.instructionsByCulture ?? {}).map(([culture, text]) => ({
-      culture,
-      text,
-    })),
+    instructionsByCulture: cultureRows(definition.instructionsByCulture),
     provider: definition.model.provider,
     model: definition.model.model,
     temperature: definition.model.temperature?.toString() ?? '',
@@ -427,10 +473,7 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     toolLoopMaximumConsecutiveErrors: definition.model.toolLoop?.maximumConsecutiveErrors?.toString() ?? '',
     toolLoopTerminateOnUnknownCalls: toTriState(definition.model.toolLoop?.terminateOnUnknownCalls),
     responseFormatKind: definition.model.responseFormat?.kind ?? '',
-    responseFormatSchema:
-      definition.model.responseFormat?.schema !== undefined && definition.model.responseFormat?.schema !== null
-        ? JSON.stringify(definition.model.responseFormat.schema, null, 2)
-        : emptyForm.responseFormatSchema,
+    responseFormatSchema: responseSchemaText(definition.model.responseFormat),
     responseFormatSchemaName: definition.model.responseFormat?.schemaName ?? '',
     responseFormatSchemaDescription: definition.model.responseFormat?.schemaDescription ?? '',
     fallbacks: definition.model.fallbacks ?? [],
@@ -451,14 +494,15 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     memory: definition.memory ?? emptyMemory,
     persistPartialMessagesOnCancellation: definition.persistPartialMessagesOnCancellation ?? false,
     allowMessageInjection: definition.allowMessageInjection ?? false,
+    parameters: [...(definition.parameters ?? [])],
+    sharedInstructionsName: definition.sharedInstructionsName ?? null,
+    mcpResources: (definition.mcpResourceUris ?? []).map(fromMcpResource),
+    providerSettings: providerSettingsText(definition.model.providerSettings),
+    responseCache: definition.model.responseCache ?? null,
+    responseCacheLifetime: timeoutText(definition.model.responseCache?.lifetime),
+    metadata: metadataRows(definition.metadata),
     preserved: {
       subAgents: definition.subAgents ?? null,
-      mcpResourceUris: definition.mcpResourceUris ?? [],
-      metadata: definition.metadata ?? {},
-      parameters: definition.parameters ?? [],
-      sharedInstructionsName: definition.sharedInstructionsName ?? null,
-      providerSettings: definition.model.providerSettings ?? {},
-      responseCache: definition.model.responseCache ?? null,
     },
   };
 }
@@ -556,8 +600,29 @@ function toSubAgents(form: FormState): AgentDefinitionRequest['subAgents'] {
   return Object.keys(rest).length > 0 ? rest : null;
 }
 
-/** Rows with an empty culture code or empty text are dropped; a later row wins on a duplicate code. */
-function toInstructionsByCulture(rows: CultureInstructions[]): Record<string, string> | null {
+function cultureRows(byCulture: Record<string, string> | null | undefined): CultureInstructions[] {
+  return Object.entries(byCulture ?? {}).map(([culture, text]) => ({ culture, text }));
+}
+
+/**
+ * The map as stored while no row was changed. A changed list drops rows with an empty culture code or
+ * empty text, and a later row wins on a duplicate code.
+ */
+function toInstructionsByCulture(
+  rows: CultureInstructions[],
+  stored: Record<string, string> | null | undefined,
+): Record<string, string> | null {
+  const loaded = cultureRows(stored);
+
+  if (
+    stored !== undefined &&
+    stored !== null &&
+    rows.length === loaded.length &&
+    rows.every((row, index) => row.culture === loaded[index]?.culture && row.text === loaded[index]?.text)
+  ) {
+    return stored;
+  }
+
   const entries = rows
     .map((row) => ({ culture: row.culture.trim(), text: row.text.trim() }))
     .filter((row) => row.culture.length > 0 && row.text.length > 0);
