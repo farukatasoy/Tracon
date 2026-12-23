@@ -111,6 +111,38 @@ describe('TenantsScreen', () => {
     expect(add.disabled).toBe(true);
   });
 
+  it('says on the screen what removing a record stops, before the button is pressed', async () => {
+    restoreFetch = installApiMock([{ method: 'GET', pattern: 'api/tenants', handler: () => [acme] }]);
+
+    renderScreen(<TenantsScreen meta={testMeta} />);
+
+    const consequence = await screen.findByTestId('tenant-records-consequence');
+    expect(consequence.textContent).toContain('MCP');
+    expect(consequence.textContent).toContain('retention');
+    expect(consequence.textContent).toContain('quota usage');
+    expect(screen.getByTestId('tenant-remove-acme').getAttribute('aria-describedby')).toBe(consequence.id);
+    expect(tenantCalls().map((call) => call.method)).toEqual(['GET']);
+  });
+
+  it('offers no settings link while another tenant is shown read-only', async () => {
+    await switchTenant(new QueryClient(), 'globex');
+    restoreFetch = installApiMock([
+      { method: 'GET', pattern: 'api/tenants', handler: () => [acme] },
+      {
+        method: 'GET',
+        pattern: 'api/tenants/current',
+        handler: () => ({ tenantId: 'globex', ownTenantId: 'host', canSwitchTenant: true, crossTenantAccess: 'ReadOnly' }),
+      },
+    ]);
+
+    renderScreen(<TenantsScreen meta={testMeta} />);
+    await screen.findByTestId('tenant-record-row-acme');
+
+    // The records are the installation's and stay writable; the tenant panel would refuse a read-only visit.
+    expect(screen.getByTestId('tenant-remove-acme')).toBeTruthy();
+    expect(screen.queryByTestId('tenant-settings-acme')).toBeNull();
+  });
+
   it('links a record to the tenant panel with its key filled in', async () => {
     restoreFetch = installApiMock([{ method: 'GET', pattern: 'api/tenants', handler: () => [acme] }]);
 

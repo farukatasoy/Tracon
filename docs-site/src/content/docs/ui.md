@@ -608,10 +608,15 @@ need a registered `IDataSubjectResolver`; see
 Shown only to a caller with
 [platform authority](/getting-started/security/#looking-at-another-tenant) on top of the
 administrator role. It adds, renames and removes the tenant records of `/api/tenants`.
-A record is only a display name for a key that works without it: adding one creates no
-tenant, and removing one deletes neither the tenant nor its data.
+A record gives a tenant key its display name and puts the tenant on the list that remote
+MCP tool discovery, the built-in retention fan-out and the quota usage metric read.
+Adding one creates no tenant. Removing one keeps the tenant and its data, but discovery
+no longer includes it, the metric stops reporting it, and retention sweeps it only if it
+has a policy of its own; the screen says so above the list. Discovery and retention
+always include the default tenant.
 Each row links to the tenant panel in [Settings](#settings) with the key filled in, for
-that tenant's provider bindings, egress and tool policy, and quota rules.
+that tenant's provider bindings, egress and tool policy, and quota rules. A read-only view
+of another tenant offers no such link.
 
 ### Triggers
 

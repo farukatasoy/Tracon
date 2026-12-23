@@ -1,11 +1,11 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TenantDescriptor, TraconMetaResponse as Meta } from '@tracon/client';
 import { client, ownTenantHeaders, unwrap } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Link } from '../lib/router';
 import { TENANT_DIRECTORY_KEY, isTenantId } from '../lib/tenant';
-import { Tooltip } from '../components/tooltip';
+import { useReadOnlyTarget } from '../components/tenant-switcher';
 import {
   Button,
   Empty,
@@ -25,9 +25,11 @@ import {
 /**
  * The installation's tenant records, for a platform administrator.
  *
- * A record is a display name for a tenant key that works without it: adding one creates no tenant and removing one
- * deletes neither the tenant nor its data. Every request names its tenant in the route, so it goes as the operator's own
- * tenant, also while the console visits another one.
+ * A record gives a tenant key its display name and puts the tenant on the list that remote MCP tool discovery, the
+ * built-in retention fan-out and the quota usage metric read. Adding one creates no tenant and removing one deletes
+ * neither the tenant nor its data, but it does take the tenant off that list, so the screen says what stops before the
+ * button is pressed. The removal is one click: the same key and name can be entered again. Every request names its
+ * tenant in the route, so it goes as the operator's own tenant, also while the console visits another one.
  */
 export function TenantsScreen({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
@@ -51,6 +53,9 @@ const RECORDS_KEY = ['tenant-records'] as const;
 function TenantRecords(): ReactNode {
   const t = useT();
   const queryClient = useQueryClient();
+  // The tenant panel of Settings refuses a read-only visit, so the records offer no way to it then.
+  const readOnly = useReadOnlyTarget();
+  const consequenceId = useId();
 
   const records = useQuery({
     queryKey: RECORDS_KEY,
@@ -87,26 +92,33 @@ function TenantRecords(): ReactNode {
           (list.length === 0 ? (
             <Empty title={t('tenantRecords.empty.title')}>{t('tenantRecords.empty.body')}</Empty>
           ) : (
-            <Table label={t('tenantRecords.list')}>
-              <thead>
-                <tr>
-                  <Th>{t('tenantRecords.key')}</Th>
-                  <Th>{t('tenantRecords.name')}</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((record) => (
-                  <RecordRow
-                    key={record.slug}
-                    record={record}
-                    removing={remove.isPending && remove.variables === record.slug}
-                    onRemove={() => remove.mutate(record.slug)}
-                    onSaved={refresh}
-                  />
-                ))}
-              </tbody>
-            </Table>
+            <>
+              <p id={consequenceId} className="px-4 py-2.5 text-xs text-muted" data-testid="tenant-records-consequence">
+                {t('tenantRecords.remove.consequence')}
+              </p>
+              <Table label={t('tenantRecords.list')}>
+                <thead>
+                  <tr>
+                    <Th>{t('tenantRecords.key')}</Th>
+                    <Th>{t('tenantRecords.name')}</Th>
+                    <Th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((record) => (
+                    <RecordRow
+                      key={record.slug}
+                      record={record}
+                      removing={remove.isPending && remove.variables === record.slug}
+                      onRemove={() => remove.mutate(record.slug)}
+                      onSaved={refresh}
+                      settings={!readOnly}
+                      consequenceId={consequenceId}
+                    />
+                  ))}
+                </tbody>
+              </Table>
+            </>
           ))}
         {remove.isError && (
           <div className="px-4 py-3">
@@ -215,11 +227,17 @@ function RecordRow({
   removing,
   onRemove,
   onSaved,
+  settings,
+  consequenceId,
 }: {
   record: TenantDescriptor;
   removing: boolean;
   onRemove: () => void;
   onSaved: () => Promise<unknown>;
+  /** Whether the row links to the tenant panel. */
+  settings: boolean;
+  /** The text on the screen that says what removing a record stops. */
+  consequenceId: string;
 }): ReactNode {
   const t = useT();
   const [draft, setDraft] = useState<string | null>(null);
@@ -278,20 +296,25 @@ function RecordRow({
       </Td>
       <Td>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Link to={`settings?tenant=${encodeURIComponent(record.slug)}`} testId={`tenant-settings-${record.slug}`}>
-            {t('tenantRecords.settings')}
-          </Link>
+          {settings && (
+            <Link to={`settings?tenant=${encodeURIComponent(record.slug)}`} testId={`tenant-settings-${record.slug}`}>
+              {t('tenantRecords.settings')}
+            </Link>
+          )}
           {draft === null && (
             <Button tone="ghost" testId={`tenant-rename-${record.slug}`} onClick={() => setDraft(record.displayName)}>
               {t('tenantRecords.rename')}
             </Button>
           )}
-          {/* One click: the same key and name can be entered again, so nothing is lost that this screen cannot restore. */}
-          <Tooltip text={t('tenantRecords.remove.consequence')}>
-            <Button tone="danger" testId={`tenant-remove-${record.slug}`} busy={removing} onClick={onRemove}>
-              {t('tenantRecords.remove')}
-            </Button>
-          </Tooltip>
+          <Button
+            tone="danger"
+            testId={`tenant-remove-${record.slug}`}
+            aria-describedby={consequenceId}
+            busy={removing}
+            onClick={onRemove}
+          >
+            {t('tenantRecords.remove')}
+          </Button>
         </div>
       </Td>
     </tr>

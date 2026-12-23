@@ -5,6 +5,7 @@ import { TraconError, client, unwrap } from '../lib/api';
 import { absoluteTime, count } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { getProtocol } from '../lib/protocol';
+import { uiUrl } from '../lib/base';
 import { Link } from '../lib/router';
 import { useTargetTenant } from '../lib/tenant';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -378,8 +379,11 @@ function RowsTable({ rows }: { rows: DataSubjectErasureResult['rowsByTarget'] })
   );
 }
 
-/** What the counts do not cover: runs still in progress and conversations the server could not read. */
-function Warnings({ result }: { result: DataSubjectErasureResult }): ReactNode {
+/**
+ * What the counts do not cover: runs still in progress and conversations the server could not read. With `newTab` a
+ * run opens in a new tab, because leaving the screen would lose the answer.
+ */
+function Warnings({ result, newTab = false }: { result: DataSubjectErasureResult; newTab?: boolean }): ReactNode {
   const t = useT();
   const active = result.activeRunIds ?? [];
   const unresolved = Number(result.unresolvedConversations);
@@ -396,9 +400,22 @@ function Warnings({ result }: { result: DataSubjectErasureResult }): ReactNode {
           <ul className="mt-1 flex flex-col gap-0.5">
             {active.map((runId) => (
               <li key={runId}>
-                <Link to={`runs/${encodeURIComponent(runId)}`} className="font-mono text-id text-accent hover:underline">
-                  {runId}
-                </Link>
+                {newTab ? (
+                  <a
+                    href={uiUrl(`runs/${encodeURIComponent(runId)}`)}
+                    target="_blank"
+                    // An opener, on a link to the console itself: the new tab then starts with a copy of this tab's
+                    // session storage, so it keeps the token and the visited tenant.
+                    rel="opener"
+                    className="font-mono text-id text-accent hover:underline"
+                  >
+                    {runId}
+                  </a>
+                ) : (
+                  <Link to={`runs/${encodeURIComponent(runId)}`} className="font-mono text-id text-accent hover:underline">
+                    {runId}
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -453,7 +470,7 @@ function ErasureRecord({ erasure }: { erasure: Erasure }): ReactNode {
       >
         <p className="px-4 py-3 text-sm">{t('privacy.result.keep', { time: absoluteTime(erasure.receivedAt) })}</p>
         <RowsTable rows={erasure.result.rowsByTarget} />
-        <Warnings result={erasure.result} />
+        <Warnings result={erasure.result} newTab />
       </Panel>
     </div>
   );

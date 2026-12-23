@@ -145,6 +145,55 @@ public sealed class MetaPlatformAuthorityTests
         await ShouldAgreeAsync(host, expected, bearer: key, claims: Caller.Admin with { Platform = true });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_unknown_or_revoked_key_beside_a_host_policy_leaves_the_caller_unknown(bool revoked)
+    {
+        // The policy admits the principal, but the data endpoints refuse the key: the discovery answer must not treat
+        // the caller as known on the principal's strength.
+        await using var host = await StartAsync(
+            tenants: true,
+            claims: true,
+            endpoints: static options => options.RequireAuthorization("Everyone"));
+        var key = revoked ? await CreateRevokedKeyAsync(host) : "ap_" + new string('x', 40);
+
+        var meta = await ShouldAgreeAsync(
+            host,
+            expected: false,
+            bearer: key,
+            claims: Caller.Admin with { Platform = true },
+            refusal: HttpStatusCode.Unauthorized);
+
+        meta.GetProperty("version").ValueKind.ShouldBe(JsonValueKind.Null, meta.ToString());
+    }
+
+    [Fact]
+    public async Task A_failing_platform_policy_costs_only_the_platform_field()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static builder => builder.UseTenancy(static options => options.Enabled = true),
+            configureServices: static services =>
+            {
+                AddClaims(services, platformPolicy: false);
+                services.AddAuthorizationBuilder()
+                    .AddPolicy(TraconPolicies.PlatformAdmin, static policy => policy.RequireAssertion(
+                        static bool (_) => throw new InvalidOperationException("the permission store is down")));
+            });
+        using var request = Request("/tracon/api/meta", bearer: null, Caller.Admin, remote: null);
+
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+
+        using var document = JsonDocument.Parse(body);
+        var roles = document.RootElement.GetProperty("roles");
+        roles.GetProperty("canAdministerPlatform").GetBoolean().ShouldBeFalse(body);
+        roles.GetProperty("canAdminister").GetBoolean().ShouldBeTrue(body);
+        roles.GetProperty("canRead").GetBoolean().ShouldBeTrue(body);
+        host.Logs.AllText.ShouldContain("Platform authority could not be evaluated for the meta endpoint");
+    }
+
     [Fact]
     public async Task A_remote_anonymous_caller_holds_nothing()
     {
@@ -153,7 +202,8 @@ public sealed class MetaPlatformAuthorityTests
         await ShouldAgreeAsync(host, expected: false, remote: "203.0.113.10", refusal: HttpStatusCode.Unauthorized);
     }
 
-    private static async Task ShouldAgreeAsync(
+    /// <returns>The discovery answer, for the assertions a case adds.</returns>
+    private static async Task<JsonElement> ShouldAgreeAsync(
         TraconTestHost host,
         bool expected,
         string? bearer = null,
@@ -175,6 +225,8 @@ public sealed class MetaPlatformAuthorityTests
         tenantsResponse.StatusCode.ShouldBe(
             expected ? HttpStatusCode.OK : refusal,
             await tenantsResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        return document.RootElement.Clone();
     }
 
     private static HttpRequestMessage Request(string path, string? bearer, Caller? claims, string? remote)
@@ -209,6 +261,17 @@ public sealed class MetaPlatformAuthorityTests
         var created = await host.Services.GetRequiredService<IApiKeyStore>().CreateAsync(
             new ApiKeyDraft { TenantId = "default", Name = "platform-probe", Scopes = [scope] },
             TestContext.Current.CancellationToken);
+
+        return created.PlaintextKey;
+    }
+
+    private static async Task<string> CreateRevokedKeyAsync(TraconTestHost host)
+    {
+        var store = host.Services.GetRequiredService<IApiKeyStore>();
+        var created = await store.CreateAsync(
+            new ApiKeyDraft { TenantId = "default", Name = "revoked-probe", Scopes = [ApiKeyScope.PlatformAdmin] },
+            TestContext.Current.CancellationToken);
+        (await store.RevokeAsync("default", created.Record.Id, TestContext.Current.CancellationToken)).ShouldBeTrue();
 
         return created.PlaintextKey;
     }

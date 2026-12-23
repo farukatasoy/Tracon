@@ -14,6 +14,8 @@ interface ErasureCall {
   path: string;
   dryRun: string | null;
   force: string | null;
+  /** The target tenant header the request carried, or `null` when it carried none. */
+  target: string | null;
 }
 
 /**
@@ -24,12 +26,13 @@ function erasureRoute(calls: ErasureCall[], options: { activeRuns?: string[]; un
   return {
     method: 'DELETE',
     pattern: 'api/data-subjects/:id',
-    handler: (params, url) => {
+    handler: (params, url, _body, headers) => {
       const call = {
         id: params['id'] ?? '',
         path: url.pathname,
         dryRun: url.searchParams.get('dryRun'),
         force: url.searchParams.get('force'),
+        target: headers?.get('X-Tracon-Target-Tenant') ?? null,
       };
       calls.push(call);
       const active = options.activeRuns ?? [];
@@ -178,7 +181,9 @@ describe('PrivacyScreen', () => {
     await user.dblClick(button('confirm-accept'));
 
     const result = await screen.findByTestId('privacy-result');
-    expect(realErasures(calls)).toEqual([{ id: 'user-42', path: expect.any(String), dryRun: 'false', force: null }]);
+    expect(realErasures(calls)).toEqual([
+      { id: 'user-42', path: expect.any(String), dryRun: 'false', force: null, target: null },
+    ]);
     expect(result.textContent).toContain('user-42');
     expect(result.textContent).toContain('sessions');
     // The same preview must not open a second erasure.
@@ -214,8 +219,14 @@ describe('PrivacyScreen', () => {
     await user.click(force);
     await user.click(button('confirm-accept'));
 
-    await screen.findByTestId('privacy-result');
+    const result = await screen.findByTestId('privacy-result');
     expect(realErasures(calls).map((call) => call.force)).toEqual([null, 'true']);
+
+    // The answer says to keep it: a run is followed in a new tab, which keeps the session (the opener is what
+    // carries the token and the visited tenant over).
+    const link = result.querySelector(`a[href$="runs/${RUN_ID}"]`);
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toBe('opener');
   });
 
   it('warns that a conversation may stay when the preview could not read one', async () => {
@@ -315,12 +326,22 @@ describe('PrivacyScreen', () => {
     expect(await (createObjectUrl.mock.calls[0]?.[0] as Blob).text()).toBe('{"sessions":[]}');
   });
 
-  it('names the visited tenant in the confirmation', async () => {
+  it('names the visited tenant in the confirmation and acts on it in the export, the preview and the erasure', async () => {
     const calls: ErasureCall[] = [];
+    const exported: (string | null)[] = [];
     const user = userEvent.setup();
     await switchTenant(new QueryClient(), 'acme');
     restoreFetch = installApiMock([
       erasureRoute(calls),
+      {
+        method: 'GET',
+        pattern: 'api/data-subjects/:id/export',
+        handler: (_params, _url, _body, headers) => {
+          exported.push(headers?.get('X-Tracon-Target-Tenant') ?? null);
+
+          return {};
+        },
+      },
       {
         method: 'GET',
         pattern: 'api/tenants/current',
@@ -330,12 +351,24 @@ describe('PrivacyScreen', () => {
     renderScreen(<PrivacyScreen meta={testMeta} />);
 
     await user.type(subjectInput(), 'user-42');
+    await user.click(button('privacy-export'));
+    await screen.findByTestId('privacy-export-result');
     await waitFor(() => expect(button('privacy-preview').disabled).toBe(false));
     await user.click(button('privacy-preview'));
     await screen.findByTestId('privacy-preview-result');
     await user.click(button('privacy-delete'));
 
     expect(screen.getByRole('dialog').textContent).toContain('acme');
+
+    await user.type(screen.getByTestId('privacy-confirm-id'), 'user-42');
+    await user.click(button('confirm-accept'));
+    await screen.findByTestId('privacy-result');
+
+    expect(exported).toEqual(['acme']);
+    expect(calls.map((call) => [call.dryRun, call.target])).toEqual([
+      ['true', 'acme'],
+      ['false', 'acme'],
+    ]);
   });
 
   it('previews and deletes nothing while another tenant is shown read-only', async () => {

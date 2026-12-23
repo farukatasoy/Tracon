@@ -54,7 +54,8 @@ internal static class DataSubjectEndpoints
                 "response, and a proxy may drop it). A session whose saved state cannot be restored " +
                 "is counted the same way. An agent that is registered but cannot be compiled " +
                 "(a tenant key with no value, an egress policy that no longer allows the provider) " +
-                "fails the whole call with 400 and nothing is read.")
+                "fails the whole call with 400 and nothing is read. An id that contains '/' cannot " +
+                "travel in the path: the encoded slash reaches the resolver still encoded.")
             // The document is the store's JSON text, written as it is, so its schema is open: the declaration is what lets a
             // typed client read it. A refusal is a problem document: 400 for an agent that cannot be compiled, 409 when no
             // resolver is registered.
@@ -93,7 +94,9 @@ internal static class DataSubjectEndpoints
                 "A repeated call finds the session already gone and counts 0, so keep the answer of " +
                 "the first call. An agent that is registered but cannot be compiled (a tenant key " +
                 "with no value, an egress policy that no longer allows the provider) fails the " +
-                "whole call with 400, and nothing is erased.")
+                "whole call with 400, and nothing is erased. An id that contains '/' cannot travel " +
+                "in the path: the encoded slash reaches the resolver still encoded, so the answer " +
+                "counts 0 for the subject.")
             .Produces<DataSubjectErasureResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
