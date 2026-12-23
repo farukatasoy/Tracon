@@ -360,13 +360,14 @@ internal static partial class AgentEndpoints
             return new OpenedDirectory(Refusal: null, Held: true);
         }
 
+        var exists = agents.Contains(name, StringComparer.Ordinal);
         var lookup = await walk
-            .LookUpAsync(tenantId, name, agents.Contains(name, StringComparer.Ordinal), cancellationToken)
+            .LookUpAsync(tenantId, name, exists, cancellationToken)
             .ConfigureAwait(false);
 
         if (lookup.Access == DirectoryAccess.Refused)
         {
-            return new OpenedDirectory(KeptUnderAnotherSpelling(name, lookup.Similar), Held: false);
+            return new OpenedDirectory(KeptUnderAnotherSpelling(name, lookup.Similar, exists), Held: false);
         }
 
         // An empty answer is true only when no directory that could be this one holds a file.
@@ -377,7 +378,7 @@ internal static partial class AgentEndpoints
             {
                 if (await tree.CountAsync(tenantId, AgentFileMemoryPaths.Root(tenant, agent), cancellationToken).ConfigureAwait(false) > 0)
                 {
-                    return new OpenedDirectory(KeptUnderAnotherSpelling(name, agent), Held: false);
+                    return new OpenedDirectory(KeptUnderAnotherSpelling(name, agent, exists), Held: false);
                 }
             }
         }
@@ -385,15 +386,18 @@ internal static partial class AgentEndpoints
         return new OpenedDirectory(Refusal: null, Held: lookup.Access == DirectoryAccess.Open);
     }
 
-    private static ProblemHttpResult KeptUnderAnotherSpelling(string name, string? directory)
+    private static ProblemHttpResult KeptUnderAnotherSpelling(string name, string? directory, bool exists)
         => TypedResults.Problem(
             title: "File memory is kept under another spelling",
             detail: directory is null
                 ? "The file store keeps no directory under this tenant's name, only one it may read as the same. Nothing was " +
                   "read or erased. Handle the files in the file store itself."
                 : $"The file store keeps a directory '{directory}' that it may read as the one of '{name}', and the server cannot " +
-                  $"tell whose it is. Nothing was read or erased. If it holds the memory of an agent named '{name}', create that " +
-                  "agent and try again; otherwise handle the directory in the file store itself.",
+                  "tell whose it is. Nothing was read or erased. " +
+                  (exists
+                      ? "Handle the directory in the file store itself."
+                      : $"If it holds the memory of an agent named '{name}', create that agent and try again; otherwise handle " +
+                        "the directory in the file store itself."),
             statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>Reads the name of every agent of the caller's tenant.</summary>

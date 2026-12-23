@@ -631,7 +631,7 @@ public sealed class AgentFileMemoryEndpointTests
         // A deleted agent asked for by its own name is still managed.
         await SeedAsync(host, "gone", "a.md", "left behind");
 
-        await ShouldRefuseSimilarAsync(host, "noter", "'NOTER'");
+        await ShouldRefuseSimilarAsync(host, "noter", "'NOTER'", agentExists: false);
 
         (await CountAsync(Tree(host), Tenant + "/NOTER")).ShouldBe(1);
         (await ErasureEntriesAsync(host)).ShouldBe(0);
@@ -647,7 +647,7 @@ public sealed class AgentFileMemoryEndpointTests
             configureServices: static services => services.AddSingleton<AgentFileStore>(new CaseSensitiveStore()));
         await SeedPathAsync(host, "Support", Tenant + "/Support/notes.md", "kept");
 
-        await ShouldRefuseSimilarAsync(host, "support", "'Support'");
+        await ShouldRefuseSimilarAsync(host, "support", "'Support'", agentExists: true);
 
         (await CountAsync(Tree(host), Tenant + "/Support")).ShouldBe(1);
         (await ErasureEntriesAsync(host)).ShouldBe(0);
@@ -1080,7 +1080,7 @@ public sealed class AgentFileMemoryEndpointTests
     }
 
     /// <summary>Expects the three endpoints to refuse a name whose directory the store keeps under another spelling.</summary>
-    private static async Task ShouldRefuseSimilarAsync(TraconTestHost host, string name, string named, string? tenant = null)
+    private static async Task ShouldRefuseSimilarAsync(TraconTestHost host, string name, string named, string? tenant = null, bool? agentExists = null)
     {
         foreach (var (method, uri) in new[] { (HttpMethod.Get, Memory(name)), (HttpMethod.Get, File(name, "notes.md")), (HttpMethod.Delete, Memory(name)) })
         {
@@ -1097,7 +1097,14 @@ public sealed class AgentFileMemoryEndpointTests
             response.StatusCode.ShouldBe(HttpStatusCode.Conflict, $"{method} {uri}: {body}");
             var problem = JsonDocument.Parse(body).RootElement;
             problem.GetProperty("title").GetString().ShouldBe("File memory is kept under another spelling");
-            problem.GetProperty("detail").GetString()!.ShouldContain(named);
+            var detail = problem.GetProperty("detail").GetString()!;
+            detail.ShouldContain(named);
+
+            // The remedy fits the caller: an agent that is there already is not told to be created.
+            if (agentExists is { } exists)
+            {
+                detail.Contains("create that agent", StringComparison.Ordinal).ShouldBe(!exists, detail);
+            }
         }
     }
 
