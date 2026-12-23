@@ -50,7 +50,8 @@ export async function unwrap<T>(promise: Promise<{ data?: T }>): Promise<T> {
  *
  * `T` must be assignable to the body the schema documents, so a type of another shape does not compile. An `as` cast
  * over `unwrap` accepted one: a list declared for an endpoint that answers an object, and the screen stayed empty.
- * `scripts/check-unwrap-casts.mjs` refuses that form.
+ * `scripts/check-unwrap-casts.mjs` refuses that form inside the file that calls it; a value that has left the function,
+ * such as a query's `data`, can still be cast.
  *
  * Two calls, because TypeScript cannot take one type argument and infer the other. The generated types mark most fields
  * optional; a list declared for an object with only optional fields is refused by TypeScript's weak type check, which

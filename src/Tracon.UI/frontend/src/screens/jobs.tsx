@@ -249,7 +249,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
           className="mb-4"
         >
           <form className="grid gap-3 p-4 sm:grid-cols-2" onSubmit={submit}>
-            <Field label={t('common.name')} required>
+            <Field label={t('common.name')} required hint={t('jobs.nameHint')}>
               <TextInput
                 value={form.name}
                 required

@@ -66,6 +66,88 @@ test('flags a cast that replaces the type unwrapAs checked', () => {
   assert.deepEqual(lines, [1]);
 });
 
+test('flags a cast inside a then callback, on the value it receives', () => {
+  const lines = reportedLines(`
+    export const a = () => unwrap(get()).then((answer) => answer as Agent);
+    export const b = () =>
+      unwrapAs<Agent>()(get()).then(async (answer) => {
+        return answer as unknown as Agent[];
+      });
+    export const c = () => unwrap(get()).catch(() => null).then((answer) => (answer ?? []) as Agent[]);
+  `);
+
+  assert.deepEqual(lines, [2, 5, 7]);
+});
+
+test('flags a cast over a chain that keeps the result: catch and finally', () => {
+  const lines = reportedLines(`
+    export const a = () => unwrap(get()).catch(() => null) as Promise<Agent>;
+    export const b = () => unwrap(get()).finally(done) as Promise<Agent>;
+  `);
+
+  assert.deepEqual(lines, [2, 3]);
+});
+
+test('flags a cast over a result that has a fallback', () => {
+  const lines = reportedLines(`
+    export async function a() { return ((await unwrap(get())) ?? []) as Agent[]; }
+    export async function b() { return (cached || (await unwrap(get()))) as Agent; }
+  `);
+
+  assert.deepEqual(lines, [2, 3]);
+});
+
+test('flags any as the declared type of a response', () => {
+  const lines = reportedLines(`
+    export const a = () => unwrapAs<any>()(get());
+    export const b = () => unwrapAs<Record<string, any>[]>()(get());
+    export const c = () => unwrap<any>(get());
+  `);
+
+  assert.deepEqual(lines, [2, 3, 4]);
+});
+
+test('flags a cast on a variable that holds the result', () => {
+  const lines = reportedLines(`
+    export async function a() {
+      const answer = await unwrap(get());
+      return answer as Agent[];
+    }
+    export async function b() {
+      let answer;
+      answer = await unwrapAs<Agent>()(get());
+      const copy = answer;
+      return [1].map(() => copy as Other);
+    }
+    export async function c() {
+      const pending = unwrap(get());
+      return (await pending) as Agent;
+    }
+  `);
+
+  assert.deepEqual(lines, [4, 10, 14]);
+});
+
+test('follows a variable only where its name means the same value', () => {
+  const lines = reportedLines(`
+    export async function a() {
+      const answer = await unwrap(get());
+      const names = list.map((answer) => answer as string);
+      {
+        const answer = read();
+        use(answer as Agent);
+      }
+      return [answer.items as Agent[], answer as unknown, names];
+    }
+    export function b(answer) {
+      return answer as Agent;
+    }
+    export const c = () => unwrap(get()).then((answer) => answer.items as Agent[]);
+  `);
+
+  assert.deepEqual(lines, []);
+});
+
 test('allows the checked helper, a plain unwrap and casts on other values', () => {
   const lines = reportedLines(`
     export const list = () => unwrapAs<Agent[]>()(client.GET('/api/agents'));
@@ -75,7 +157,7 @@ test('allows the checked helper, a plain unwrap and casts on other values', () =
       // unwrap(get()) as Promise<Agent> is the form this gate refuses.
       const example = 'unwrap(get()) as Promise<Agent>';
       const items = (await unwrap(client.GET('/api/page'))).items as Agent[];
-      return [answer as Agent[], example, items, wrap(await unwrap(get())) as Agent];
+      return [example, items, wrap(await unwrap(get())) as Agent, answer.length];
     }
   `);
 

@@ -194,7 +194,7 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
         >
           <form className="grid gap-3 p-4" onSubmit={submit}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t('common.name')} required>
+              <Field label={t('common.name')} required hint={t('experiments.nameHint')}>
                 <TextInput
                   value={editing ?? newName}
                   required
