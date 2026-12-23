@@ -140,6 +140,7 @@ internal static class OpenAIChatCompletionsEndpoints
             .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status404NotFound)
             .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status409Conflict)
             .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status501NotImplemented)
             .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status502BadGateway)
             .Produces<OpenAICompatSupport.OpenAIErrorEnvelope>(StatusCodes.Status503ServiceUnavailable);
     }

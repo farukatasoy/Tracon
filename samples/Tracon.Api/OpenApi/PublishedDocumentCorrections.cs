@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
@@ -43,10 +45,15 @@ namespace Tracon.Api;
 /// </item>
 /// <item>
 /// <description>
-/// A dictionary whose values are <c>JsonElement</c> is written as a bare <c>type: object</c>, which
+/// A dictionary whose values are <c>JsonElement</c> or <c>object</c> (the <c>AdditionalPropertiesDictionary</c>
+/// of the message and content types among them) is written as a bare <c>type: object</c>, which
 /// the TypeScript generator turns into <c>Record&lt;string, never&gt;</c> (no key may carry a value).
 /// An <c>additionalProperties</c> entry that accepts any value says what the dictionary holds. The
-/// property is found by its CLR type: the document no longer shows what the values were.
+/// property is found by its CLR type: the document no longer shows what the values were, and a
+/// shape-based rule would also rewrite objects nobody meant to change. A member the generator
+/// writes as the empty schema <c>{}</c> already accepts anything and is left alone. The entry a
+/// polymorphic union lists for its concrete base type gets the same rule from the union, because the
+/// generator does not hand that entry to a schema transformer.
 /// </description>
 /// </item>
 /// <item>
@@ -97,10 +104,12 @@ internal static class PublishedDocumentCorrections
 
         options.AddSchemaTransformer(static (schema, context, _) =>
         {
-            if (context.JsonPropertyInfo is { } property && IsJsonElementDictionary(property.PropertyType))
+            if (context.JsonPropertyInfo is { } property)
             {
-                schema.AdditionalProperties = new OpenApiSchema();
+                DescribeFreeFormDictionary(schema, property.PropertyType);
             }
+
+            DescribeUnionBaseEntry(schema, context.JsonTypeInfo);
 
             // A C# sample in the XML documentation of a type is read as the JSON example of its schema, and it is not
             // JSON: the schema is written with "examples": [null]. A list of nothing is no example.
@@ -151,17 +160,26 @@ internal static class PublishedDocumentCorrections
         return new CorrectionCounts(enumsClosed, anyOfRewritten, downloadsWidened, requiredAdded, headersAdded);
     }
 
-    /// <summary>Gets whether a CLR type is a dictionary keyed by string whose values are <see cref="JsonElement"/>.</summary>
+    /// <summary>Gets whether a CLR type is a dictionary keyed by string whose values can be any JSON value.</summary>
     /// <param name="type">The property type.</param>
-    /// <returns><see langword="true"/> for <c>IDictionary</c>, <c>IReadOnlyDictionary</c> and <c>Dictionary</c> of string to <c>JsonElement</c>.</returns>
-    internal static bool IsJsonElementDictionary(Type type)
+    /// <returns>
+    /// <see langword="true"/> for <c>IDictionary</c>, <c>IReadOnlyDictionary</c> and <c>Dictionary</c> of string to
+    /// <c>JsonElement</c> or <c>object</c>, and for <see cref="AdditionalPropertiesDictionary"/>.
+    /// </returns>
+    internal static bool IsFreeFormDictionary(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
+
+        // Its own class over object values: not a Dictionary<,>, so the definition check below would miss it.
+        if (type == typeof(AdditionalPropertiesDictionary))
+        {
+            return true;
+        }
 
         if (!type.IsGenericType
             || type.GetGenericArguments() is not [var key, var value]
             || key != typeof(string)
-            || value != typeof(JsonElement))
+            || (value != typeof(JsonElement) && value != typeof(object)))
         {
             return false;
         }
@@ -171,6 +189,42 @@ internal static class PublishedDocumentCorrections
         return definition == typeof(IReadOnlyDictionary<,>)
             || definition == typeof(IDictionary<,>)
             || definition == typeof(Dictionary<,>);
+    }
+
+    // A dictionary written as a bare `type: object` says what its values can be.
+    private static void DescribeFreeFormDictionary(OpenApiSchema schema, Type type)
+    {
+        if (schema.Type is { } written && written.HasFlag(JsonSchemaType.Object) && IsFreeFormDictionary(type))
+        {
+            schema.AdditionalProperties = new OpenApiSchema();
+        }
+    }
+
+    // A union over a concrete base type lists the base itself next to its derived types. The generator hands a schema
+    // transformer the derived entries only (the base entry carries no discriminator and is not a declared derived type),
+    // so its members are described from the union's own type information.
+    private static void DescribeUnionBaseEntry(OpenApiSchema union, JsonTypeInfo type)
+    {
+        if (type.PolymorphismOptions is not { } polymorphism || union.AnyOf is not { } entries)
+        {
+            return;
+        }
+
+        foreach (var entry in entries.OfType<OpenApiSchema>())
+        {
+            if (entry.Properties is not { } properties || properties.ContainsKey(polymorphism.TypeDiscriminatorPropertyName))
+            {
+                continue;
+            }
+
+            foreach (var member in type.Properties)
+            {
+                if (properties.TryGetValue(member.Name, out var written) && written is OpenApiSchema memberSchema)
+                {
+                    DescribeFreeFormDictionary(memberSchema, member.PropertyType);
+                }
+            }
+        }
     }
 
     // The download answers the stored media type, which no declaration can name: the wildcard is added to the document.

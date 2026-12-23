@@ -49,7 +49,7 @@ import zlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 REQUIREMENTS = SCRIPTS / "openapi-fuzz-requirements.txt"
 HOOKS = SCRIPTS / "openapi_fuzz_hooks.py"

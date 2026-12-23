@@ -9339,6 +9339,16 @@
               }
             }
           },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorEnvelope"
+                }
+              }
+            }
+          },
           "502": {
             "description": "Bad Gateway",
             "content": {
@@ -9449,6 +9459,16 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
             "content": {
               "application/json": {
                 "schema": {
@@ -11126,7 +11146,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11185,7 +11206,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11284,7 +11306,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11345,7 +11368,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11384,7 +11408,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11431,7 +11456,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11455,7 +11481,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           },
           "informationalOnly": {
             "type": "boolean"
@@ -11476,7 +11503,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11510,7 +11538,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11582,7 +11611,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11614,7 +11644,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11674,7 +11705,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11708,7 +11740,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11742,7 +11775,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11814,7 +11848,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11849,7 +11884,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11890,7 +11926,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11929,7 +11966,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -11975,7 +12013,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12007,7 +12046,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12039,7 +12079,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12078,7 +12119,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12110,7 +12152,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12171,7 +12214,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -12801,7 +12845,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -21286,7 +21331,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -21345,7 +21391,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -21376,7 +21423,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           },
           "callId": {
             "type": "string"
@@ -21394,7 +21442,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
@@ -21435,7 +21484,8 @@
             "type": [
               "null",
               "object"
-            ]
+            ],
+            "additionalProperties": {}
           }
         }
       },
