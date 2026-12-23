@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
+import { routes as consoleRoutes } from '../app';
+import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
 import { fireEvent, renderScreen, screen, waitFor } from '../test/render';
 import { RunDetailScreen } from './run-detail';
 
@@ -145,6 +146,64 @@ describe('RunDetailScreen workflow resume', () => {
 
     expect(screen.queryByTestId('resume-panel')).toBeNull();
     expect(seen.checkpoints).toBe(0);
+  });
+
+  it.each([
+    ['an operator', true],
+    ['a reader', false],
+  ])('gives the run page of the route table the role of %s', async (_name, canOperate) => {
+    const seen = { checkpoints: 0, tools: 0 };
+    restoreFetch = installApiMock(routes(runRecord(), { seen }));
+    const meta = { ...testMeta, roles: { canRead: true, canOperate, canAdminister: false } };
+    const page = consoleRoutes(meta).find((route) => route.pattern === 'runs/:id');
+
+    renderScreen(<>{page?.render({ id: runId })}</>);
+
+    await screen.findByRole('heading', { name: /Transcript/ });
+    await waitFor(() => expect(seen.tools).toBeGreaterThan(0));
+
+    if (canOperate) {
+      expect(await screen.findByTestId('resume-run')).toBeTruthy();
+    } else {
+      expect(screen.queryByTestId('resume-panel')).toBeNull();
+      expect(seen.checkpoints).toBe(0);
+    }
+  });
+
+  // A host may turn queuing (`Tracon:AsyncRun:Enabled`) or idempotency keys (`Tracon:Idempotency:Enabled`) off. The
+  // console resumes only queued and keyed, so what the operator gets is the server's own explanation, as it wrote it.
+  it.each([
+    [
+      'queuing',
+      'Queuing not enabled',
+      "The 'Prefer: respond-async' header was sent, but queued runs are not enabled on this server. Send the request without the header to run it now.",
+    ],
+    [
+      'idempotency keys',
+      'Idempotency support disabled',
+      "The 'Idempotency-Key' header was sent, but idempotency support is disabled in this server.",
+    ],
+  ])('shows the answer of a server that has %s turned off and stays on the run', async (_name, title, detail) => {
+    restoreFetch = installApiMock(
+      routes(runRecord(), {
+        resume: () =>
+          new Response(JSON.stringify({ title, detail }), {
+            status: 501,
+            headers: { 'Content-Type': 'application/problem+json' },
+          }),
+      }),
+    );
+    const user = userEvent.setup();
+    const before = window.location.pathname;
+
+    renderScreen(<RunDetailScreen id={runId} canOperate />);
+
+    await user.click(await screen.findByTestId('resume-run'));
+    await user.click(screen.getByTestId('confirm-accept'));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(`${title}: ${detail}`);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(window.location.pathname).toBe(before);
   });
 
   it('sends one queued, keyed resume on a double click and opens the new run', async () => {

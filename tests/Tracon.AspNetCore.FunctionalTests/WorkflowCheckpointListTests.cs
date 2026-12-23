@@ -37,6 +37,14 @@ public sealed class WorkflowCheckpointListTests
 
         // Oldest first, and the first one has no parent: the order a caller numbers them in.
         checkpoints[0].GetProperty("parentCheckpointId").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // Every later one names its parent, and the parent is one of the listed checkpoints.
+        var ids = checkpoints.Select(static checkpoint => checkpoint.GetProperty("checkpointId").GetString()).ToList();
+
+        foreach (var checkpoint in checkpoints.Skip(1))
+        {
+            ids.ShouldContain(checkpoint.GetProperty("parentCheckpointId").GetString(), StringComparer.Ordinal);
+        }
         checkpoints.Select(static checkpoint => checkpoint.GetProperty("createdAt").GetDateTimeOffset())
             .ShouldBeInOrder(SortDirection.Ascending);
     }

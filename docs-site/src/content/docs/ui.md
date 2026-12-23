@@ -286,6 +286,9 @@ the checkpoint's fails the new run. The confirmation says that the steps after t
 checkpoint run again, so a tool's side effect can happen a second time. The resume is
 [queued](/concepts/workflows/#checkpoints): the screen opens the new run and follows it, and
 the old run keeps its record. A double click or a retried confirmation starts one run.
+The panel only resumes this way, so on a host with `Tracon:AsyncRun:Enabled` or
+`Tracon:Idempotency:Enabled` set to `false` every resume from the console is refused with
+`501`, and the panel shows the server's answer.
 A run that wrote no checkpoint, or whose checkpoints retention removed, says so instead of
 offering the button. A resumed run that failed again before it finished a step has none of
 its own: its panel links to the run it continued, which is the one to resume.
