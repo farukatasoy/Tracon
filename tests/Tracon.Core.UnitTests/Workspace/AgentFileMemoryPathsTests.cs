@@ -85,6 +85,50 @@ public sealed class AgentFileMemoryPathsTests
     public void A_directory_is_shared_when_another_name_can_write_into_it(string name, string other, bool storeKeepsNames, bool shared)
         => AgentFileMemoryPaths.SharesDirectory(name, other, storeKeepsNames).ShouldBe(shared);
 
+    /// <summary>
+    /// What a name reaches in a store that may open one directory under several spellings. The directories are written
+    /// "tenant/agent"; the store lists the tenants of them.
+    /// </summary>
+    [Theory]
+    // Nothing that could be the name: no file memory.
+    [InlineData("noter", false, "", DirectoryAccess.None, null, 0)]
+    [InlineData("noter", true, "default/other", DirectoryAccess.None, null, 0)]
+    // The exact name is the agent's, whether or not an agent has it (a deleted agent).
+    [InlineData("noter", false, "default/noter", DirectoryAccess.Open, null, 0)]
+    [InlineData("noter", true, "default/noter", DirectoryAccess.Open, null, 0)]
+    // Another spelling is the agent's only when an agent has the exact name.
+    [InlineData("noter", true, "default/NOTER", DirectoryAccess.Open, null, 1)]
+    [InlineData("noter", false, "default/NOTER", DirectoryAccess.Refused, "NOTER", 0)]
+    [InlineData("STRASSE", false, "default/stra\u00DFe", DirectoryAccess.Refused, "stra\u00DFe", 0)]
+    [InlineData("caf\u00E9", false, "default/cafe\u0301", DirectoryAccess.Refused, "cafe\u0301", 0)]
+    // The exact name beside another spelling: the other one is checked before an empty answer.
+    [InlineData("noter", false, "default/noter;default/NOTER", DirectoryAccess.Open, null, 1)]
+    // A tenant directory in another letter case is the tenant's.
+    [InlineData("noter", false, "DEFAULT/noter", DirectoryAccess.Open, null, 1)]
+    [InlineData("noter", true, "Default/noter", DirectoryAccess.Open, null, 1)]
+    // One that only looks like the tenant is refused without naming it; another tenant is nothing.
+    [InlineData("noter", true, "default./noter", DirectoryAccess.Refused, null, 0)]
+    [InlineData("noter", true, "other/noter", DirectoryAccess.None, null, 0)]
+    public void The_listing_of_a_spelling_folding_store_decides_what_a_name_reaches(
+        string name,
+        bool isCatalogAgent,
+        string listed,
+        object access,
+        string? similar,
+        int others)
+    {
+        var directories = listed.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(static path => path.Split('/'))
+            .Select(static parts => (Tenant: parts[0], Agent: parts[1]))
+            .ToList();
+
+        var lookup = AgentFileMemoryPaths.Decide("default", name, isCatalogAgent, [.. directories.Select(static d => d.Tenant).Distinct(StringComparer.Ordinal)], directories);
+
+        lookup.Access.ShouldBe((DirectoryAccess)access);
+        lookup.Similar.ShouldBe(similar);
+        lookup.Others.Count.ShouldBe(others);
+    }
+
     /// <summary>Names a file system that ignores letter case and Unicode form can keep in one directory.</summary>
     [Theory]
     [InlineData("stra\u00DFe", "STRASSE")]

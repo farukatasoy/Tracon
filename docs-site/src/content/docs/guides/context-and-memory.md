@@ -344,8 +344,11 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   directory through `\`. The answer names that agent: rename or delete it, or handle the files
   in your file store.
 - A file store other than the SQL ones can open one directory under several spellings, as a disk
-  that ignores letter case or Unicode form does. So it is reached only under the exact name it
-  lists, and any other spelling answers as a name with no files.
+  that ignores letter case or Unicode form does. A directory it keeps under another spelling
+  counts as the agent's only when an agent has exactly the name asked for; otherwise, and when
+  the agent's own directory is empty while that one is not, the answer is `409` and names it. An
+  empty answer means the store keeps no directory it could read as this name. With invariant
+  globalization, composed and decomposed forms of a name are not matched.
 - The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
   starts with `~workspace` in any letter case or Unicode form; with such a store, also for a name
   that ends with `.`. To remove the file memory of such an agent, delete its `{tenant}/{agent}/`

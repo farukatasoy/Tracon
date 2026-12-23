@@ -80,24 +80,36 @@ internal sealed class GenericAgentFileTree(AgentFileStore store) : IAgentFileTre
     }
 
     /// <summary>
-    /// Answers whether the store lists a directory of the tenant under exactly this tenant and this name.
+    /// Asks the store what it lists and decides what an agent name reaches, for a store that may open one directory under
+    /// several spellings (letter case, Unicode form, a trailing dot): <see cref="AgentFileMemoryPaths.Decide"/>.
     /// </summary>
     /// <param name="tenantId">The tenant, as the tenant context gives it.</param>
-    /// <param name="name">The directory below the tenant.</param>
+    /// <param name="agentName">The name asked for.</param>
+    /// <param name="isCatalogAgent">Whether an agent of the tenant has exactly this name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> when both names are listed exactly as given.</returns>
-    /// <remarks>
-    /// A disk can open one directory under several spellings (letter case, Unicode form, a trailing dot). The names it
-    /// lists are the ones it keeps, so a spelling it does not list is one nobody wrote.
-    /// </remarks>
-    internal async ValueTask<bool> ListsDirectoryAsync(string tenantId, string name, CancellationToken cancellationToken)
-        => await ListsAsync(string.Empty, tenantId, cancellationToken).ConfigureAwait(false)
-            && await ListsAsync(tenantId, name, cancellationToken).ConfigureAwait(false);
+    /// <returns>The decision.</returns>
+    internal async ValueTask<DirectoryLookup> LookUpAsync(
+        string tenantId,
+        string agentName,
+        bool isCatalogAgent,
+        CancellationToken cancellationToken)
+    {
+        var tenants = await ListDirectoriesAsync(string.Empty, cancellationToken).ConfigureAwait(false);
+        var agents = new List<(string Tenant, string Agent)>();
 
-    private async Task<bool> ListsAsync(string parent, string directory, CancellationToken cancellationToken)
-        => (await store.ListChildrenAsync(parent, cancellationToken).ConfigureAwait(false))
-            .Any(entry => string.Equals(entry.Type, "directory", StringComparison.Ordinal)
-                          && string.Equals(entry.Name, directory, StringComparison.Ordinal));
+        foreach (var tenant in tenants.Where(tenant => string.Equals(tenant, tenantId, StringComparison.OrdinalIgnoreCase)))
+        {
+            var listed = await ListDirectoriesAsync(tenant, cancellationToken).ConfigureAwait(false);
+            agents.AddRange(listed.Select(agent => (tenant, agent)));
+        }
+
+        return AgentFileMemoryPaths.Decide(tenantId, agentName, isCatalogAgent, tenants, agents);
+    }
+
+    private async Task<List<string>> ListDirectoriesAsync(string parent, CancellationToken cancellationToken)
+        => [.. (await store.ListChildrenAsync(parent, cancellationToken).ConfigureAwait(false))
+            .Where(static entry => string.Equals(entry.Type, "directory", StringComparison.Ordinal))
+            .Select(static entry => entry.Name)];
 
     /// <summary>Lists the path of every file below a directory, relative to <paramref name="root"/>.</summary>
     private async Task<List<string>> ListFilesAsync(string root, string below, CancellationToken cancellationToken)

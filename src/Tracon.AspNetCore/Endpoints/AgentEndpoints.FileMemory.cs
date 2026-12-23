@@ -31,7 +31,8 @@ namespace Tracon;
 /// <para>
 /// A directory that can hold another agent's files too is refused with <c>409</c> by all three: the memory of an agent
 /// named below this one, and on a store that is not a SQL one the memory of a name that differs only in letter case or
-/// Unicode form. Such a store is also reached only under the exact name it lists.
+/// Unicode form. Such a store may open one directory under several spellings, so what it lists decides whether the name
+/// reaches the agent's directory, has none, or is refused: <see cref="AgentFileMemoryPaths.Decide"/>.
 /// </para>
 /// </remarks>
 internal static partial class AgentEndpoints
@@ -63,13 +64,16 @@ internal static partial class AgentEndpoints
                 "'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole " +
                 "directory. The content of a file is read from the file endpoint. A name that is not one path segment answers " +
                 "400: a '/', a '\\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with " +
-                "the reserved '~workspace' in any letter case or Unicode form. A file store that is not one of the SQL " +
-                "stores can open one directory under several spellings, so it is reached only under the exact name it " +
-                "lists; any other spelling answers as a name with no files, and a trailing '.' answers 400. A directory that " +
-                "can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is " +
-                "this one followed by '/' and more, and, with such a store, one whose name differs only in letter case or " +
-                "Unicode form, or reaches the directory through '\\' or an extra '/'. The answer names that agent. When " +
-                "the agents cannot be read, the answer is 503 and " +
+                "the reserved '~workspace' in any letter case or Unicode form. A directory that can hold another agent's " +
+                "files too answers 409 and nothing is read: an agent of this tenant whose name is this one followed by '/' " +
+                "and more, and, with a file store that is not one of the SQL stores, one whose name differs only in letter " +
+                "case or Unicode form, or reaches the directory through '\\' or an extra '/'. The answer names that agent. " +
+                "Such a store can also keep a directory under another spelling: it counts as this agent's when an agent of " +
+                "the tenant has exactly the name. Otherwise, or when the directory the agent writes is empty while that one " +
+                "is not, the answer is 409 and names the directory. It answers as a name with no files only when the store " +
+                "keeps no directory it could read as this one; a trailing '.' answers 400 there. With invariant " +
+                "globalization, composed and decomposed forms of a name are not matched. When the agents cannot be read, the " +
+                "answer is 503 and " +
                 "nothing is read. When the size of a file written before sizes were kept cannot be read because its content " +
                 "is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still " +
                 "works.")
@@ -146,7 +150,9 @@ internal static partial class AgentEndpoints
 
         var tenantId = tenants.TenantId;
 
-        if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
+        var opened = await OpenDirectoryAsync(name, tenantId, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false);
+
+        if (opened.Refusal is { } refused)
         {
             return refused;
         }
@@ -155,7 +161,7 @@ internal static partial class AgentEndpoints
 
         try
         {
-            items = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false)
+            items = opened.Held
                 ? await tree.ListAsync(tenantId, AgentFileMemoryPaths.Root(tenantId, name), cancellationToken).ConfigureAwait(false)
                 : [];
         }
@@ -206,7 +212,9 @@ internal static partial class AgentEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
+        var opened = await OpenDirectoryAsync(name, tenantId, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false);
+
+        if (opened.Refusal is { } refused)
         {
             return refused;
         }
@@ -216,7 +224,7 @@ internal static partial class AgentEndpoints
         try
         {
             // Read here, in the handler, not when the result is written: a target tenant's scope is open only in the handler.
-            content = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false)
+            content = opened.Held
                 ? await tree.ReadFileAsync(tenantId, stored, cancellationToken).ConfigureAwait(false)
                 : null;
         }
@@ -263,15 +271,15 @@ internal static partial class AgentEndpoints
         var tenantId = tenants.TenantId;
         var root = AgentFileMemoryPaths.Root(tenantId, name);
 
-        if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
+        var opened = await OpenDirectoryAsync(name, tenantId, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false);
+
+        if (opened.Refusal is { } refused)
         {
             return refused;
         }
 
-        var held = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false);
-
         // A count reads no content, so the erasure works when the key of protected content is missing.
-        var files = held ? await tree.CountAsync(tenantId, root, cancellationToken).ConfigureAwait(false) : 0;
+        var files = opened.Held ? await tree.CountAsync(tenantId, root, cancellationToken).ConfigureAwait(false) : 0;
 
         // 🚨 Before the delete, and fail-closed: a file memory erased with no record of who erased it is worse than one
         // that stays because the trail is down.
@@ -290,19 +298,28 @@ internal static partial class AgentEndpoints
             cancellationToken).ConfigureAwait(false);
 
         // The entry is written: the delete runs to its end even when the caller gives up now.
-        var deleted = held ? await tree.DeleteAsync(tenantId, root, CancellationToken.None).ConfigureAwait(false) : 0;
+        var deleted = opened.Held ? await tree.DeleteAsync(tenantId, root, CancellationToken.None).ConfigureAwait(false) : 0;
 
         return TypedResults.Ok(new AgentFileMemoryEraseResult { DeletedFiles = deleted });
     }
 
+    /// <summary>What the gate of one request found: a refusal to answer, or whether there is a directory to read.</summary>
+    private readonly record struct OpenedDirectory(ProblemHttpResult? Refusal, bool Held);
+
     /// <summary>
-    /// Refuses a name whose directory can hold another agent's files too: nothing of it is then read or deleted.
+    /// Answers what the named agent's directory is before anything of it is read or deleted.
     /// </summary>
     /// <returns>
-    /// The <c>409</c> or <c>503</c> to answer; <see langword="null"/> when the directory is the named agent's alone.
+    /// A <c>503</c> when the agents cannot be read; a <c>409</c> when the directory can hold another agent's files, or
+    /// when a store that may open a directory under several spellings keeps one that could be this one and nothing says
+    /// it is the agent's; otherwise whether the store holds a directory for the name.
     /// </returns>
-    private static async ValueTask<ProblemHttpResult?> RefuseSharedDirectoryAsync(
+    /// <remarks>
+    /// The one rule an empty answer keeps: no directory the store could open under the name holds a file.
+    /// </remarks>
+    private static async ValueTask<OpenedDirectory> OpenDirectoryAsync(
         string name,
+        string tenantId,
         IAgentFileTree tree,
         HttpContext httpContext,
         ILoggerFactory loggerFactory,
@@ -320,23 +337,64 @@ internal static partial class AgentEndpoints
             loggerFactory.CreateLogger("Tracon.AgentFileMemory")
                 .LogError(exception, "The agents could not be read, so the file memory of agent '{AgentName}' was left alone.", name);
 
-            return TypedResults.Problem(
+            return new OpenedDirectory(TypedResults.Problem(
                 title: "Agent catalog could not be read",
                 detail: "The server could not read every agent, so it cannot tell whose files this directory holds. Nothing was " +
                         "read or erased. The server log names the cause.",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
+                statusCode: StatusCodes.Status503ServiceUnavailable), Held: false);
         }
 
         var other = agents.FirstOrDefault(candidate => AgentFileMemoryPaths.SharesDirectory(name, candidate, KeepsNames(tree)));
 
-        return other is null
-            ? null
-            : TypedResults.Problem(
+        if (other is not null)
+        {
+            return new OpenedDirectory(TypedResults.Problem(
                 title: "File memory is shared with another agent",
                 detail: $"The directory of '{name}' can also hold the files of the agent '{other}', so nothing was read or erased. " +
                         $"Rename or delete '{other}' if it is not needed, or handle the files in the file store itself.",
-                statusCode: StatusCodes.Status409Conflict);
+                statusCode: StatusCodes.Status409Conflict), Held: false);
+        }
+
+        if (tree is not GenericAgentFileTree walk)
+        {
+            return new OpenedDirectory(Refusal: null, Held: true);
+        }
+
+        var lookup = await walk
+            .LookUpAsync(tenantId, name, agents.Contains(name, StringComparer.Ordinal), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (lookup.Access == DirectoryAccess.Refused)
+        {
+            return new OpenedDirectory(KeptUnderAnotherSpelling(name, lookup.Similar), Held: false);
+        }
+
+        // An empty answer is true only when no directory that could be this one holds a file.
+        if (lookup.Others.Count > 0
+            && await tree.CountAsync(tenantId, AgentFileMemoryPaths.Root(tenantId, name), cancellationToken).ConfigureAwait(false) == 0)
+        {
+            foreach (var (tenant, agent) in lookup.Others)
+            {
+                if (await tree.CountAsync(tenantId, AgentFileMemoryPaths.Root(tenant, agent), cancellationToken).ConfigureAwait(false) > 0)
+                {
+                    return new OpenedDirectory(KeptUnderAnotherSpelling(name, agent), Held: false);
+                }
+            }
+        }
+
+        return new OpenedDirectory(Refusal: null, Held: lookup.Access == DirectoryAccess.Open);
     }
+
+    private static ProblemHttpResult KeptUnderAnotherSpelling(string name, string? directory)
+        => TypedResults.Problem(
+            title: "File memory is kept under another spelling",
+            detail: directory is null
+                ? "The file store keeps no directory under this tenant's name, only one it may read as the same. Nothing was " +
+                  "read or erased. Handle the files in the file store itself."
+                : $"The file store keeps a directory '{directory}' that it may read as the one of '{name}', and the server cannot " +
+                  $"tell whose it is. Nothing was read or erased. If it holds the memory of an agent named '{name}', create that " +
+                  "agent and try again; otherwise handle the directory in the file store itself.",
+            statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>Reads the name of every agent of the caller's tenant.</summary>
     /// <remarks>
@@ -369,16 +427,6 @@ internal static partial class AgentEndpoints
     /// Answers whether the store keeps a path as written: the SQL file stores do; any other store is walked file by file.
     /// </summary>
     private static bool KeepsNames(IAgentFileTree tree) => tree is not GenericAgentFileTree;
-
-    /// <summary>
-    /// Answers whether the store holds the agent's directory under exactly this name. A store that may open a directory
-    /// under another spelling is asked what it lists; when it does not list this one, the agent has no file memory and
-    /// the store is not read or deleted.
-    /// </summary>
-    private static ValueTask<bool> HoldsDirectoryAsync(IAgentFileTree tree, string tenantId, string name, CancellationToken cancellationToken)
-        => tree is GenericAgentFileTree walk
-            ? walk.ListsDirectoryAsync(tenantId, name, cancellationToken)
-            : ValueTask.FromResult(true);
 
     /// <summary>Gets the directory operations of the host's agent file store.</summary>
     /// <remarks>

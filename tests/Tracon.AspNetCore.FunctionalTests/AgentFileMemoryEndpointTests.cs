@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -477,8 +478,8 @@ public sealed class AgentFileMemoryEndpointTests
 
     /// <summary>
     /// The framework's file system store over a disk that ignores letter case and Unicode form (macOS) reaches one
-    /// directory under many names. The endpoints reach it only under the name the store lists. On a case-sensitive disk
-    /// the names are different directories, and the answers are the same.
+    /// directory under many names. A spelling no agent has, beside a directory that could be the same one, is refused. On
+    /// a case-sensitive disk the names are different directories, and the answers are the same.
     /// </summary>
     [Fact]
     public async Task A_file_system_store_is_reached_only_under_the_names_it_keeps()
@@ -495,12 +496,8 @@ public sealed class AgentFileMemoryEndpointTests
             await SeedAsync(host, "cafe\u0301", "notes.md", "decomposed");
             await SeedPathAsync(host, Agent, workspace + "/draft.md", "a draft");
 
-            foreach (var spelling in new[] { "STRASSE", "caf\u00E9" })
-            {
-                (await ListAsync(host, spelling)).GetProperty("totalFiles").GetInt32().ShouldBe(0, spelling);
-                (await ReadAsync(host, File(spelling, "notes.md"))).Status.ShouldBe(HttpStatusCode.NotFound, spelling);
-                (await EraseAsync(host, spelling)).ShouldBe(0, spelling);
-            }
+            await ShouldRefuseSimilarAsync(host, "STRASSE", "'stra\u00DFe'");
+            await ShouldRefuseSimilarAsync(host, "caf\u00E9", "'cafe\u0301'");
 
             foreach (var spelling in new[] { "~wor\u212Aspace", "~work\u017Fpace" })
             {
@@ -565,11 +562,95 @@ public sealed class AgentFileMemoryEndpointTests
             configureServices: static services => services.AddSingleton<AgentFileStore>(new DotDroppingStore()));
         await SeedAsync(host, Agent, "notes.md", "memory of tenant a", tenant: "tenant-a");
 
-        (await ListAsync(host, Agent, tenant: "tenant-a.")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
-        (await ReadAsync(host, File(Agent, "notes.md"), tenant: "tenant-a.")).Status.ShouldBe(HttpStatusCode.NotFound);
-        (await EraseAsync(host, Agent, tenant: "tenant-a.")).ShouldBe(0);
+        await ShouldRefuseSimilarAsync(host, Agent, "tenant's name", tenant: "tenant-a.");
 
         (await ListAsync(host, Agent, tenant: "tenant-a")).GetProperty("totalFiles").GetInt32().ShouldBe(1);
+    }
+
+    // ---- A directory the store keeps under another spelling ------------------------------------------------------
+
+    [Theory]
+    [InlineData("AGENT0", "agent0")]
+    [InlineData("Support", "support")]
+    public async Task A_directory_the_store_keeps_in_another_letter_case_is_the_agents(string directory, string agent)
+    {
+        await using var host = await TraconTestHost.StartAsync(builder => builder.AddAgent(TestData.Definition(agent)));
+        await SeedPathAsync(host, agent, Tenant + "/" + directory + "/notes.md", "kept in another case");
+
+        Files(await ListAsync(host, agent)).ShouldBe([("notes.md", 20L)]);
+        (await ReadAsync(host, File(agent, "notes.md"))).Body.ShouldBe("kept in another case");
+        (await EraseAsync(host, agent)).ShouldBe(1);
+        (await CountAsync(Tree(host), Tenant + "/" + agent)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Every_agent_of_an_in_memory_store_is_erased_whatever_letter_case_the_store_lists()
+    {
+        // Two casings of one directory: the in-memory store lists one of them, not always the agent's.
+        await using var host = await TraconTestHost.StartAsync(static builder =>
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                builder.AddAgent(TestData.Definition($"agent{i}"));
+            }
+        });
+
+        for (var i = 0; i < 30; i++)
+        {
+            await SeedPathAsync(host, $"agent{i}", $"{Tenant}/AGENT{i}/a.md", "one");
+            await SeedPathAsync(host, $"agent{i}", $"{Tenant}/agent{i}/b.md", "two");
+        }
+
+        for (var i = 0; i < 30; i++)
+        {
+            (await ListAsync(host, $"agent{i}")).GetProperty("totalFiles").GetInt32().ShouldBe(2, $"agent{i}");
+            (await EraseAsync(host, $"agent{i}")).ShouldBe(2, $"agent{i}");
+            (await ListAsync(host, $"agent{i}")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public async Task A_tenant_directory_in_another_letter_case_is_the_tenants()
+    {
+        await using var host = await TraconTestHost.StartAsync(static builder => builder.UseTenancy(static options =>
+        {
+            options.Enabled = true;
+            options.AllowHeaderResolution = true;
+        }));
+        await SeedPathAsync(host, Agent, "Acme-Corp/" + Agent + "/notes.md", "kept", tenant: "acme-corp");
+
+        Files(await ListAsync(host, Agent, tenant: "acme-corp")).ShouldBe([("notes.md", 4L)]);
+        (await EraseAsync(host, Agent, tenant: "acme-corp")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_similar_directory_of_a_name_no_agent_has_is_refused_and_named()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        await SeedPathAsync(host, "NOTER", Tenant + "/NOTER/a.md", "whose is this");
+        // A deleted agent asked for by its own name is still managed.
+        await SeedAsync(host, "gone", "a.md", "left behind");
+
+        await ShouldRefuseSimilarAsync(host, "noter", "'NOTER'");
+
+        (await CountAsync(Tree(host), Tenant + "/NOTER")).ShouldBe(1);
+        (await ErasureEntriesAsync(host)).ShouldBe(0);
+        (await EraseAsync(host, "gone")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_case_sensitive_store_is_never_answered_empty_beside_a_similar_directory()
+    {
+        // A file store of the application that keeps letter case, like a Linux disk: the agent's own path is empty.
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.AddAgent(TestData.Definition("support")),
+            configureServices: static services => services.AddSingleton<AgentFileStore>(new CaseSensitiveStore()));
+        await SeedPathAsync(host, "Support", Tenant + "/Support/notes.md", "kept");
+
+        await ShouldRefuseSimilarAsync(host, "support", "'Support'");
+
+        (await CountAsync(Tree(host), Tenant + "/Support")).ShouldBe(1);
+        (await ErasureEntriesAsync(host)).ShouldBe(0);
     }
 
     // ---- A directory that can hold another agent's files ----------------------------------------------------------
@@ -998,6 +1079,28 @@ public sealed class AgentFileMemoryEndpointTests
         }
     }
 
+    /// <summary>Expects the three endpoints to refuse a name whose directory the store keeps under another spelling.</summary>
+    private static async Task ShouldRefuseSimilarAsync(TraconTestHost host, string name, string named, string? tenant = null)
+    {
+        foreach (var (method, uri) in new[] { (HttpMethod.Get, Memory(name)), (HttpMethod.Get, File(name, "notes.md")), (HttpMethod.Delete, Memory(name)) })
+        {
+            using var request = new HttpRequestMessage(method, uri);
+
+            if (tenant is not null)
+            {
+                request.Headers.Add("X-Tracon-Tenant", tenant);
+            }
+
+            using var response = await host.Client.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict, $"{method} {uri}: {body}");
+            var problem = JsonDocument.Parse(body).RootElement;
+            problem.GetProperty("title").GetString().ShouldBe("File memory is kept under another spelling");
+            problem.GetProperty("detail").GetString()!.ShouldContain(named);
+        }
+    }
+
     private static async Task<int> ErasureEntriesAsync(TraconTestHost host)
         => (await host.Services.GetRequiredService<IAuditLog>().QueryAsync(new AuditQuery { Action = Erased })).Count;
 
@@ -1193,6 +1296,54 @@ public sealed class AgentFileMemoryEndpointTests
             => _inner.CreateDirectoryAsync(Drop(path), cancellationToken);
 
         private static string Drop(string path) => string.Join('/', path.Split('/').Select(static segment => segment.TrimEnd('.')));
+    }
+
+    /// <summary>A file store that keeps the letter case of a path, as a Linux disk does.</summary>
+    private sealed class CaseSensitiveStore : AgentFileStore
+    {
+        private readonly ConcurrentDictionary<string, string> _files = new(StringComparer.Ordinal);
+
+        public override Task WriteAsync(string path, string content, CancellationToken cancellationToken = default)
+        {
+            _files[path] = content;
+            return Task.CompletedTask;
+        }
+
+        public override Task<string?> ReadAsync(string path, CancellationToken cancellationToken = default)
+            => Task.FromResult(_files.GetValueOrDefault(path));
+
+        public override Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
+            => Task.FromResult(_files.TryRemove(path, out _));
+
+        public override Task<bool> FileExistsAsync(string path, CancellationToken cancellationToken = default)
+            => Task.FromResult(_files.ContainsKey(path));
+
+        public override Task<IReadOnlyList<FileStoreEntry>> ListChildrenAsync(string directory, CancellationToken cancellationToken = default)
+        {
+            var prefix = directory.Length == 0 ? string.Empty : directory + "/";
+            IReadOnlyList<FileStoreEntry> entries =
+            [
+                .. _files.Keys
+                    .Where(key => key.StartsWith(prefix, StringComparison.Ordinal))
+                    .Select(key => key[prefix.Length..])
+                    .Select(static rest => rest.Split('/', 2))
+                    .Select(static parts => (Name: parts[0], Type: parts.Length == 2 ? "directory" : "file"))
+                    .Distinct()
+                    .Select(static child => new FileStoreEntry(child.Name, child.Type)),
+            ];
+
+            return Task.FromResult(entries);
+        }
+
+        public override Task<IReadOnlyList<FileSearchResult>> SearchAsync(
+            string directory,
+            string regexPattern,
+            string? globPattern = null,
+            bool recursive = false,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<FileSearchResult>>([]);
+
+        public override Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     /// <summary>An application's own file store: the in-memory one, whose n-th delete fails once.</summary>

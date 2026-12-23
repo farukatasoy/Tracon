@@ -106,6 +106,75 @@ internal static class AgentFileMemoryPaths
     }
 
     /// <summary>
+    /// Decides what a name reaches in a store that may open one directory under several spellings.
+    /// </summary>
+    /// <param name="tenantId">The tenant, as the tenant context gives it.</param>
+    /// <param name="agentName">The name asked for; <see cref="IsAgentName"/> and no <see cref="SharesDirectory"/> refusal hold.</param>
+    /// <param name="isCatalogAgent">Whether an agent of the tenant has exactly this name.</param>
+    /// <param name="tenantDirectories">The directories the store lists at its root.</param>
+    /// <param name="agentDirectories">
+    /// The directories the store lists below a tenant directory; only those below the caller's tenant are read.
+    /// </param>
+    /// <returns>The decision.</returns>
+    /// <remarks>
+    /// <para>
+    /// A tenant is case-insensitive, so a directory that differs only in letter case is the tenant's. One that only looks
+    /// like it (<see cref="Fold"/>, or trailing dots and blanks a Windows disk drops) is refused.
+    /// </para>
+    /// <para>
+    /// Below the tenant: no directory that folds to the name means the agent has no file memory. One that does is the
+    /// agent's when it has exactly the name, or when an agent of the tenant has exactly the name (no other agent's folds
+    /// to it, or <see cref="SharesDirectory"/> would have refused). Otherwise it is refused: the store may open it under
+    /// the name, and nobody can say whose it is.
+    /// </para>
+    /// <para>
+    /// A directory is read and deleted under the path the agent writes. When that path holds nothing,
+    /// <see cref="DirectoryLookup.Others"/> are the directories that must hold nothing too before the answer may be empty.
+    /// </para>
+    /// </remarks>
+    internal static DirectoryLookup Decide(
+        string tenantId,
+        string agentName,
+        bool isCatalogAgent,
+        IReadOnlyCollection<string> tenantDirectories,
+        IReadOnlyCollection<(string Tenant, string Agent)> agentDirectories)
+    {
+        var tenants = tenantDirectories.Where(tenant => string.Equals(tenant, tenantId, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        if (tenants.Count == 0)
+        {
+            var wanted = Fold(tenantId.TrimEnd('.', ' '));
+            var looksAlike = tenantDirectories.Any(tenant => string.Equals(Fold(tenant.TrimEnd('.', ' ')), wanted, StringComparison.Ordinal));
+
+            return new DirectoryLookup(looksAlike ? DirectoryAccess.Refused : DirectoryAccess.None);
+        }
+
+        var folded = Fold(agentName);
+        var similar = agentDirectories
+            .Where(directory => tenants.Contains(directory.Tenant, StringComparer.Ordinal)
+                                && string.Equals(Fold(directory.Agent), folded, StringComparison.Ordinal))
+            .ToList();
+
+        if (similar.Count == 0)
+        {
+            return new DirectoryLookup(DirectoryAccess.None);
+        }
+
+        if (!isCatalogAgent && !similar.Exists(directory => string.Equals(directory.Agent, agentName, StringComparison.Ordinal)))
+        {
+            return new DirectoryLookup(DirectoryAccess.Refused, similar[0].Agent);
+        }
+
+        return new DirectoryLookup(DirectoryAccess.Open)
+        {
+            Others = similar
+                .Where(directory => !string.Equals(directory.Tenant, tenantId, StringComparison.Ordinal)
+                                    || !string.Equals(directory.Agent, agentName, StringComparison.Ordinal))
+                .ToList(),
+        };
+    }
+
+    /// <summary>
     /// Folds a name for a comparison with a disk that ignores letter case and Unicode form: compatibility decomposition
     /// and letter case, with the letters that fold into two letters or into an ASCII letter mapped by hand.
     /// </summary>
@@ -200,4 +269,30 @@ internal static class AgentFileMemoryPaths
 
         return true;
     }
+}
+
+/// <summary>What a name reaches in a store that may open one directory under several spellings.</summary>
+internal enum DirectoryAccess
+{
+    /// <summary>No directory the name could open: the agent has no file memory.</summary>
+    None,
+
+    /// <summary>The directory is the agent's: read and delete it under the path the agent writes.</summary>
+    Open,
+
+    /// <summary>A directory that may be the same one is not known to be the agent's: refuse.</summary>
+    Refused,
+}
+
+/// <summary>The decision of <see cref="AgentFileMemoryPaths.Decide"/>.</summary>
+/// <param name="Access">What the name reaches.</param>
+/// <param name="Similar">
+/// The directory below the caller's tenant that made the name refused; <see langword="null"/> when the tenant did.
+/// </param>
+internal sealed record DirectoryLookup(DirectoryAccess Access, string? Similar = null)
+{
+    /// <summary>
+    /// Gets the other directories the store may open under the name, which must be empty before an empty answer.
+    /// </summary>
+    public IReadOnlyList<(string Tenant, string Agent)> Others { get; init; } = [];
 }
