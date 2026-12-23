@@ -1,6 +1,6 @@
 ---
 title: Upgrading a production deployment
-description: The boundaries that tightened between releases, from outbound targets and key prefixes to tenant key space, anonymous access, and credential headers, and what to change.
+description: The boundaries that tightened between releases, from outbound targets and key prefixes to anonymous access and credential headers, and what to change.
 ---
 
 Some releases tighten a boundary that a running deployment relied on. The sections

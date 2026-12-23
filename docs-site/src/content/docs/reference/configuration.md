@@ -780,7 +780,7 @@ freeze an exposure allowlist at registration, or define request-resolution polic
 - `IDataSubjectResolver` (`services.AddSingleton<IDataSubjectResolver, ...>()`) maps a
   data subject id to their sessions, runs, and conversations — no default
   implementation, no configuration section; see
-  [Data subject rights](/concepts/governance/#data-subject-rights).
+  [Data subject rights](/concepts/data-subject-rights/).
 
 Use the [API reference](/api/) for every property on these code-only
 types. Their absence from this section table is deliberate.

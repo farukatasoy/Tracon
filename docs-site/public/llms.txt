@@ -283,9 +283,10 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Capability map](https://tracon.dev/capabilities/) — Each Tracon capability with its package, registration, storage needs and operational boundary.
 - [Run an agent until the work is done](https://tracon.dev/concepts/agent-loops/) — Re-invoke an agent until a declared stop criterion is met, with every iteration recorded in the run and a reviewer agent or your own criterion.
 - [Agents and definitions](https://tracon.dev/concepts/agents/) — An agent as data, where definitions come from, how they are compiled, and what versioning gives you.
+- [Data subject rights](https://tracon.dev/concepts/data-subject-rights/) — Export or erase one person's sessions, runs and conversations, and what stays.
 - [Evaluation and experiments](https://tracon.dev/concepts/evaluation/) — Improve agents with regression suites, production-run promotion, online judges, human feedback, and controlled experiments.
 - [Find runs](https://tracon.dev/concepts/finding-runs/) — Filter the run list by status and labels, read the newest run of each label value, and read the events of a page of runs in one call.
-- [Governance](https://tracon.dev/concepts/governance/) — Govern agents with tenant isolation, audit, approvals, quotas, retention, content guards, API keys, and webhooks.
+- [Governance](https://tracon.dev/concepts/governance/) — Govern agents with tenant isolation, audit, approvals, provider egress, and content guards.
 - [Architecture](https://tracon.dev/concepts/) — The layers, the dependency direction, and the four conventions behind the default setup and the extension model.
 - [Quotas](https://tracon.dev/concepts/quotas/) — Tenant quotas on runs, tokens and cost, with threshold notices, call-tree counting and refused starts.
 - [Retention](https://tracon.dev/concepts/retention/) — How Tracon deletes recorded data, with policies per target, the archive fail-safe, and how a retention job is queued and scoped.
@@ -294,8 +295,8 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Sessions and conversations](https://tracon.dev/concepts/sessions/) — Learn how sessions carry conversation state, how branching copies history, and how attachments are owned and removed.
 - [Starting runs and who they belong to](https://tracon.dev/concepts/starting-runs/) — Which user and job a run is attributed to, who may start a run and with what identity, and the ways a run starts.
 - [Tools, skills, and MCP](https://tracon.dev/concepts/tools/) — The ways an agent gains a capability, and the guards on the ones that cross the code-only boundary.
-- [Webhooks](https://tracon.dev/concepts/webhooks/) — Subscribe an endpoint to signed Tracon events. Which events exist, what a payload carries, how the signature and secrets work, and what a delivery guarantees.
-- [Answering a workflow](https://tracon.dev/concepts/workflow-answers/) — How an answer to a waiting workflow is audited and recorded, how a one-answer workflow treats a repeat, and how to answer a tool call that waits for approval.
+- [Webhooks](https://tracon.dev/concepts/webhooks/) — Subscribe an endpoint to signed Tracon events. Which events exist, what a payload carries, how signatures and secrets work, and what delivery guarantees.
+- [Answering a workflow](https://tracon.dev/concepts/workflow-answers/) — How an answer to a waiting workflow is audited and recorded, how a one-answer workflow treats a repeat, and how to answer a waiting tool call.
 - [Workflow function nodes](https://tracon.dev/concepts/workflow-function-nodes/) — Run your own .NET code as a step of a Sequential workflow, with settings, cost reporting, budget checks, retries, and timeouts.
 - [Workflow parameters](https://tracon.dev/concepts/workflow-parameters/) — Declare run parameters on a workflow, bind them into each agent step, read them in a function node, and have a resume or an answer reuse them.
 - [Workflow requests and time limits](https://tracon.dev/concepts/workflow-requests/) — List the human requests your workflows wait on, see which are answered, and give a request a time limit so a run nobody answers is closed.
@@ -331,18 +332,18 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Knowledge and RAG](https://tracon.dev/guides/knowledge/) — Ingest, chunk, embed, search, and bind tenant-scoped knowledge so agents can retrieve evidence through a controlled tool.
 - [Provider-hosted live voice](https://tracon.dev/guides/live-voice/) — Let the provider host a full-duplex spoken conversation over WebRTC while Tracon creates the session, applies its gates, and turns delegations into runs.
 - [Local models without an API key](https://tracon.dev/guides/local-models/) — Run agents on Ollama or Foundry Local with no API key, and the measured limits.
-- [MCP tools and OAuth across instances](https://tracon.dev/guides/mcp-across-instances/) — Run an MCP server that uses OAuth on two instances - where the token lives, how the provider's redirect reaches either one, and what the mode checks at start.
+- [MCP tools and OAuth across instances](https://tracon.dev/guides/mcp-across-instances/) — Run an OAuth MCP server on two instances - where the token lives, how the provider's redirect reaches either one, and what the mode checks at start.
 - [Model providers](https://tracon.dev/guides/model-providers/) — Register OpenAI, Anthropic, Google, Azure OpenAI, or a compatible endpoint, then bind each agent without storing credentials.
-- [Move definitions between installations](https://tracon.dev/guides/move-definitions/) — Export agents, workflows, skills and MCP servers as one file, check an import with a dry run, and write it into another installation only when the whole file is valid.
+- [Move definitions between installations](https://tracon.dev/guides/move-definitions/) — Export agents, workflows, skills and MCP servers as one file, dry-run an import, and write it into another installation only when the whole file is valid.
 - [Multimodal input and generated images](https://tracon.dev/guides/multimodal/) — Upload images, documents, text, and audio safely, attach them to a run, or generate a durable image attachment with an agent tool.
 - [Run more than one instance](https://tracon.dev/guides/multiple-instances/) — Run two instances on one SQL database. What you set, what they share, what stays per instance, as measured.
 - [Observability](https://tracon.dev/guides/observability/) — Record and inspect runs, export OpenTelemetry signals, configure health checks, and diagnose storage, provider, and pricing failures.
 - [OpenAI-compatible API](https://tracon.dev/guides/openai-api/) — Point OpenAI clients at Tracon, choose an agent with model, stream responses, and understand the exact compatibility boundary.
-- [Upgrading a production deployment](https://tracon.dev/guides/production-upgrades/) — The boundaries that tightened between releases, from outbound targets and key prefixes to tenant key space, anonymous access, and credential headers, and what to change.
+- [Upgrading a production deployment](https://tracon.dev/guides/production-upgrades/) — The boundaries that tightened between releases, from outbound targets and key prefixes to anonymous access and credential headers, and what to change.
 - [Production deployment](https://tracon.dev/guides/production/) — Deploy Tracon with durable storage, explicit access control, health checks, worker topology, retention, and safe secret handling.
 - [Provider error text](https://tracon.dev/guides/provider-error-text/) — Where the words of a refused model call go, how Tracon replaces the key of the call in them, and the setting that records them in the run.
 - [Reliable runs](https://tracon.dev/guides/reliability/) — Configure circuit breaking, idempotency, singleton execution, cancellation, and orphan reconciliation without hiding failure.
-- [A workflow that a person can send back](https://tracon.dev/guides/review-and-revise-workflow/) — Build a code graph where a person approves a draft or sends it back to its writer, with a revision limit, node time limits, a budget and a per-function concurrency limit.
+- [A workflow that a person can send back](https://tracon.dev/guides/review-and-revise-workflow/) — Build a code graph where a person approves a draft or sends it back, with limits on revisions, node time, budget and concurrency.
 - [Start runs from your own code](https://tracon.dev/guides/runs-from-host-code/) — Run a catalog agent with values, ask the run gates, queue a workflow run and check a definition from host code.
 - [Recurring schedules](https://tracon.dev/guides/schedules/) — Create a recurring schedule over HTTP or from code, give each item its own values, and attribute the runs a schedule starts.
 - [Speech cost, pools and retries](https://tracon.dev/guides/speech-cost-and-pools/) — What a speech call costs and in which unit, how to give batch narration a pool of its own, and how to repeat a failed speech request.
@@ -354,7 +355,7 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Voice troubleshooting](https://tracon.dev/guides/voice-troubleshooting/) — The WebSocket, startup and provider errors of speech tools and the live voice conversation, with their cause and fix.
 - [Voice and live conversation](https://tracon.dev/guides/voice/) — Add speech tools and an opt-in realtime WebSocket conversation with explicit formats, limits, cost, privacy, and deployment rules.
 - [Write your own agent decorator](https://tracon.dev/guides/write-your-own-agent-decorator/) — Wrap every resolved agent with custom cross-cutting behavior via IAgentDecorator.
-- [Write your own agent source](https://tracon.dev/guides/write-your-own-agent-source/) — Add agents from Git, another database, or an external runtime through IAgentDefinitionSource or IAgentSource without bypassing Tracon's catalog and run pipeline.
+- [Write your own agent source](https://tracon.dev/guides/write-your-own-agent-source/) — Add agents from Git, a database, or an external runtime through IAgentDefinitionSource or IAgentSource without bypassing Tracon's catalog and run pipeline.
 - [Write your own error classifier](https://tracon.dev/guides/write-your-own-error-classifier/) — Override which provider failures retry, and how a failed run is classified, without losing Tracon's built-in rules.
 - [Write your own job handler](https://tracon.dev/guides/write-your-own-job-handler/) — Implement a safe IJobHandler for the durable job queue and verify it with Tracon's executable contract suite.
 - [Write your own judge](https://tracon.dev/guides/write-your-own-judge/) — Implement a safe deterministic or model-backed IRunJudge and verify it with Tracon's executable contract suite.
@@ -371,7 +372,7 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Endpoint options](https://tracon.dev/reference/endpoint-options/) — The options of the MapTracon call, which no settings section binds, with the default of each and what the switches that start on remove.
 - [Glossary](https://tracon.dev/reference/glossary/) — Precise definitions for the Tracon terms used across agent design, execution, storage, security, evaluation, and operations.
 - [Licensing](https://tracon.dev/reference/licensing/) — Every Tracon package is MIT. What the package declares, what it carries, and which terms earlier previews shipped with.
-- [Pricing](https://tracon.dev/reference/pricing/) — The price keys under Tracon:Pricing for models, voice, images and hosted tools, how a run's cost is computed from them, and the same prices filled in code.
+- [Pricing](https://tracon.dev/reference/pricing/) — The Tracon:Pricing keys for models, voice, images and hosted tools, how a run's cost is computed from them, and the same prices filled in code.
 - [Read contract views](https://tracon.dev/reference/read-views/) — Query Tracon's run data directly with your own SQL or an EF Core keyless entity, through a versioned, read-only view instead of the internal tables.
 - [Security policy](https://tracon.dev/reference/security-policy/) — How to report a vulnerability in Tracon privately, what is in scope, which versions get security fixes, and what response to expect.
 - [Threat model](https://tracon.dev/reference/threat-model/) — Who attacks a Tracon deployment, from where, and which boundary stops them — with the gaps named instead of hidden.

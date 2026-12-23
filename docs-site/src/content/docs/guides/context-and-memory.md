@@ -473,7 +473,7 @@ The records are a copy of the session's content, so they go when their session g
 - `DELETE /api/sessions/{id}` deletes the records first, then the session. If the
   store cannot delete, the request fails and the session stays, so a repeat request
   finishes the work.
-- A [data subject erasure](/concepts/governance/#data-subject-rights) deletes the
+- A [data subject erasure](/concepts/data-subject-rights/) deletes the
   records of the subject's sessions inside the erasure. A preview counts them under
   `conversation_memory`, and an export lists them.
 - The [retention](/concepts/governance/#retention) policy for sessions deletes the
@@ -587,7 +587,7 @@ same name, and it continues its sessions and sees their files.
 
 The file memory belongs to the agent name. It sits under `{tenant}/{agent}/` in the file store,
 shared by every session and user of a plain agent. Deleting a session, a
-[data subject erasure](/concepts/governance/#data-subject-rights) and the
+[data subject erasure](/concepts/data-subject-rights/) and the
 [retention](/concepts/governance/#retention) of sessions delete workspace files, not file
 memory. Deleting the agent deletes neither. An agent created again under the same name reads
 the file memory of the old one. To start clean, use another name, or
@@ -681,7 +681,7 @@ Nothing here writes or deletes a file. A file goes with its session (next sectio
 The files go when their session goes:
 
 - `DELETE /api/sessions/{id}` deletes the files, then the session.
-- A [data subject erasure](/concepts/governance/#data-subject-rights) deletes the files
+- A [data subject erasure](/concepts/data-subject-rights/) deletes the files
   of the subject's sessions inside the erasure. A preview counts them under
   `session_workspace`, and an export lists them with their path and content.
 - The [retention](/concepts/governance/#retention) policy for sessions deletes the files

@@ -25,7 +25,7 @@ import {
 } from '../components/ui';
 
 /** Where the documentation shows how to register the resolver both endpoints need. */
-const RESOLVER_GUIDE = 'https://tracon.dev/concepts/governance/#data-subject-rights';
+const RESOLVER_GUIDE = 'https://tracon.dev/concepts/data-subject-rights/';
 
 /** Where the documentation says what an erasure does not reach: the memory an agent keeps for all its users. */
 const MEMORY_GUIDE = 'https://tracon.dev/guides/context-and-memory/';

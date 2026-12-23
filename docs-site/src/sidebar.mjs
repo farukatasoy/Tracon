@@ -116,6 +116,7 @@ export const sidebar = [
       { label: 'Quotas', slug: 'concepts/quotas' },
       { label: 'Webhooks', slug: 'concepts/webhooks' },
       { label: 'Retention', slug: 'concepts/retention' },
+      { label: 'Data subject rights', slug: 'concepts/data-subject-rights' },
       { label: 'Typed client and CLI', slug: 'guides/cli' },
       { label: 'Move definitions', slug: 'guides/move-definitions' },
       { label: 'TypeScript client', slug: 'guides/typescript-client' },

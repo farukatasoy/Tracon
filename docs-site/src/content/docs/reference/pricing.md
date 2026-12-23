@@ -1,6 +1,6 @@
 ---
 title: Pricing
-description: The price keys under Tracon:Pricing for models, voice, images and hosted tools, how a run's cost is computed from them, and the same prices filled in code.
+description: The Tracon:Pricing keys for models, voice, images and hosted tools, how a run's cost is computed from them, and the same prices filled in code.
 slug: reference/pricing
 ---
 

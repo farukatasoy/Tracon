@@ -444,7 +444,7 @@ session is deleted and the history stays, and the log says so.
 
 Two histories are not reached this way. A run that has no session leaves a conversation of its own that no session
 names, so deleting sessions does not delete it; the retention period for `conversations`, or a
-[data subject erasure](/concepts/governance/#data-subject-rights) that names the conversation, does. And a run that
+[data subject erasure](/concepts/data-subject-rights/) that names the conversation, does. And a run that
 is still going when you delete its session writes its conversation again, with only that turn in it, so cancel the
 run before you delete the session.
 
@@ -474,7 +474,7 @@ steps keep [conversation memory](/guides/context-and-memory/#remember-a-user-acr
 attachments under that id. A workflow step never writes a session record. The workflow's
 top-level runs that carry the id take the place of the record: they are how a delete,
 [retention](/concepts/retention/) and a
-[data subject erasure](/concepts/governance/#data-subject-rights) find what the steps kept.
+[data subject erasure](/concepts/data-subject-rights/) find what the steps kept.
 
 ```mermaid
 flowchart TD

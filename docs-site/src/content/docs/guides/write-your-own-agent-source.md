@@ -1,6 +1,6 @@
 ---
 title: Write your own agent source
-description: Add agents from Git, another database, or an external runtime through IAgentDefinitionSource or IAgentSource without bypassing Tracon's catalog and run pipeline.
+description: Add agents from Git, a database, or an external runtime through IAgentDefinitionSource or IAgentSource without bypassing Tracon's catalog and run pipeline.
 ---
 
 Two interfaces add agents to the catalog. `IAgentDefinitionSource` returns an

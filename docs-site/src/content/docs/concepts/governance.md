@@ -1,6 +1,6 @@
 ---
 title: Governance
-description: Govern agents with tenant isolation, audit, approvals, quotas, retention, content guards, API keys, and webhooks.
+description: Govern agents with tenant isolation, audit, approvals, provider egress, and content guards.
 sidebar:
   order: 8
 ---
@@ -602,126 +602,12 @@ attachments take with them and how the job is queued are on [Retention](/concept
 
 ## Data subject rights
 
-Retention removes data by **age**. Export and erasure remove it by **identity** — a
-data subject's own sessions, runs, and conversations, on request (a GDPR-style
-"right to erasure").
-
-Tracon does not store personal identity itself: `sessions.id` is a value your own
-application chose, and only your application knows which session, run, or
-conversation belongs to which end user. You supply that mapping by registering an
-`IDataSubjectResolver`:
-
-```csharp
-public sealed class MyResolver : IDataSubjectResolver
-{
-    public ValueTask<DataSubjectScope> ResolveAsync(
-        string subjectId, string tenantId, CancellationToken cancellationToken = default)
-        => new(new DataSubjectScope
-        {
-            SessionIds = LookUpSessionIds(subjectId),
-            RunIds = LookUpRunIds(subjectId),
-            ConversationIds = LookUpConversationIds(subjectId),
-        });
-}
-
-builder.Services.AddSingleton<IDataSubjectResolver, MyResolver>();
-```
-
-Without a resolver registered, both endpoints return `409` — never a silent empty
-result that could be misread as "already erased".
-
-The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL storage.
-
-```bash
-curl 'http://localhost:5081/tracon/api/data-subjects/user-42/export'
-curl -X DELETE 'http://localhost:5081/tracon/api/data-subjects/user-42'
-curl -X DELETE 'http://localhost:5081/tracon/api/data-subjects/user-42?dryRun=false'
-```
-
-:::caution[`dryRun` defaults to `true`]
-A bare `DELETE` previews the row counts per target and deletes nothing.
-`?dryRun=false` is required to actually erase.
-:::
-
-A real erasure answers `409` while one of the subject's runs is `Queued` or
-`Running`: such a run writes its session and its workflow checkpoint as it goes, and
-would write them back after the erasure. The problem lists the runs in
-`activeRunIds`, and a preview lists them in `activeRunIds` of its result. Cancel
-those runs and repeat the request. `force=true` erases anyway; it is meant for a run
-row that a crashed process left `Running`, because a run that really runs can write
-its rows again.
-
-Erasure removes the session, run, conversation, attachment, score, voice-session, and
-[workflow checkpoint](/concepts/workflows/#checkpoints) rows that belong to the
-subject — including summarized conversation messages, which retention otherwise keeps
-forever. Four copies of a run's text go with the run: an eval case promoted from it,
-the stored response of an idempotent request that started it, the job of a queued run,
-and the batch item that started it (the batch job keeps its other items). Checkpoints are
-matched by the subject's session ids and run ids, because their state can hold the
-subject's own messages. Unlike retention, erasure has no exemption for a run that waits
-for input: it deletes the run with its checkpoints. It never touches the audit trail: an
-audit record is "who did what", not the subject's own data, and stays intact and
-verifiable. The erasure itself **is** written there, with the row count per target; if
-that write fails, the whole erasure rolls back. On SQLite the entry is written in the
-erasure's own transaction, because SQLite lets one connection write at a time and a second
-connection would wait for the erasure's lock. On PostgreSQL and SQL Server it is written
-on its own connection, just before the commit. An `IAuditLog` you register in place of
-Tracon's own writes on its own connection, so on SQLite it must not write to the same
-database file.
-
-If [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions)
-is set up, the copy of the subject's sessions that your vector store keeps goes too, and so do the files of
-their [session workspaces](/guides/context-and-memory/#give-an-agent-files-in-each-session). Both are found by
-the subject's session ids and the caller's tenant, and both are deleted **first**, before the erasure
-opens its SQL transaction: a store that cannot delete fails the request with every row still in place, so
-repeat it when the store is back. A copy that is already gone when a later step fails stays gone; repeating
-the request deletes the rest, and its audit entry counts only what was left. The preview counts them under `conversation_memory` and `session_workspace`, and the
-export lists them (for a workspace file: `sessionId`, `agent`, `path` and `content`). Records the store keeps for its
-own reasons, such as backups, are outside Tracon's reach.
-
-**File memory is not part of an erasure or an export.** A file an agent keeps in its
-[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) names no user, so the
-erasure cannot tell which of the files came from this person, and its answer does not count
-them. When an agent with file memory took part in the subject's
-conversations, an administrator reads its file memory and, if needed, erases it as part of the
-request.
-
-A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row. When
-your resolver names a top-level workflow run in `RunIds`, the memory records and workspace files
-its agent steps kept under the workflow's session id go with it, in the erasure, its preview and
-the export. An id a session row carries is left to that session, which your resolver did not
-name. Only those copies widen: the rows erased by session id stay the ones your
-`SessionIds` name, so another user's runs under the same id stay.
-
-Attachment bytes held in a registered `IAttachmentStorage` go too. They are deleted
-inside the erasure: after the rows are deleted, before the audit write and the
-commit. If a byte delete fails, the erasure rolls back and the request fails —
-repeat it when the storage is back. If the audit write or the commit fails after the
-bytes are gone, the rows stay and point at nothing; repeating the request finishes
-the erasure. A preview (`dryRun`) never touches the bytes.
-
-Without an `IAttachmentStorage` registered, an erasure of a subject that has an attachment
-with its bytes in external storage is refused before it erases anything, and the request
-fails: the row is the only record of where the bytes are, and the subject must not be
-reported erased while their files stay. The preview still counts the rows. Register the
-storage that wrote the bytes and repeat the request.
-
-Export returns every matching row, keyed by target, as one JSON document.
-A column that [content protection](#content-protection) encrypts is exported as
-plaintext. Attachment file bytes are not included — only their metadata. A workflow checkpoint's
-`state` is the framework's own serialized format: export returns it as the stored
-JSON text (a string), the same way it returns session state.
-
-**A session whose agent is gone.** Tracon finds a session's chat history through the
-session's own agent. If that agent is not registered, it reads the conversation's identifier
-from the session's stored state instead, so an export lists the conversation and an erasure
-deletes it with the session. When the stored state does not have the shape the agent framework
-writes it in, the call still answers `200`, but an erasure deletes the session row and leaves
-the conversation. `unresolvedConversations` counts such sessions (an upper bound) in a preview,
-in an erasure and its audit entry, and in the `X-Tracon-Unresolved-Conversations` header of an
-export; it is `0` when every conversation was found. A session whose state cannot be restored by
-a registered agent is counted the same way. Preview first: a count above `0` means a conversation
-may stay. An agent that cannot be compiled fails the call with `400`.
+Retention removes data by **age**. Export and erasure remove it by **identity**: a data
+subject's own sessions, runs, and conversations, on request. You register an
+`IDataSubjectResolver` that maps a subject to those records; without one both endpoints
+return `409`. A delete only previews until you ask for a real one, the audit trail is never
+erased, and an agent's file memory is not reached. The whole contract is on
+[Data subject rights](/concepts/data-subject-rights/).
 
 ## Content protection
 

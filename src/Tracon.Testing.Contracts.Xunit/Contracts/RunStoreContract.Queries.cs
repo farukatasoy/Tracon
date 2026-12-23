@@ -78,6 +78,27 @@ public abstract partial class RunStoreContract
         var results = await Store.QueryRunsAsync(new RunQuery { StartedAfter = now.AddMinutes(-10) });
 
         results.ShouldHaveSingleItem();
+
+        // The upper bound is exclusive: a run that starts exactly on it is left out.
+        var bound = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
+        var before = TraconId.NewId();
+        var atBound = TraconId.NewId();
+
+        await Store.StartRunAsync(TestData.Run(before) with { StartedAt = bound.AddSeconds(-1) });
+        await Store.StartRunAsync(TestData.Run(atBound) with { StartedAt = bound });
+        await Store.StartRunAsync(TestData.Run(TraconId.NewId()) with { StartedAt = bound.AddSeconds(1) });
+
+        results = await Store.QueryRunsAsync(new RunQuery { StartedBefore = bound });
+
+        results.ShouldHaveSingleItem().Id.ShouldBe(before);
+
+        var window = await Store.QueryRunsAsync(new RunQuery
+        {
+            StartedAfter = bound.AddSeconds(-1),
+            StartedBefore = bound.AddSeconds(1),
+        });
+
+        window.ShouldHaveSingleItem().Id.ShouldBe(atBound);
     }
 
     [Fact]
@@ -113,28 +134,27 @@ public abstract partial class RunStoreContract
     [Fact]
     public async Task Query_filters_by_error_class()
     {
-        var runIds = new Dictionary<RunErrorClass, Guid>();
+        // The console links each error class of the statistics to the run list, so the two have to count the same
+        // runs: failed ones only, child runs included, from the same start bound.
+        var since = DateTimeOffset.UtcNow.AddHours(-1);
+        var expected = new Dictionary<RunErrorClass, List<Guid>>();
 
         foreach (var errorClass in Enum.GetValues<RunErrorClass>())
         {
             var runId = TraconId.NewId();
             await FailRunAsync(runId, errorClass);
-            runIds.Add(errorClass, runId);
+            expected.Add(errorClass, [runId]);
         }
 
-        foreach (var (errorClass, runId) in runIds)
+        foreach (var (errorClass, runIds) in expected)
         {
             var results = await Store.QueryRunsAsync(new RunQuery { ErrorClass = errorClass, Take = 200 });
 
-            results.ShouldHaveSingleItem($"class {errorClass}").Id.ShouldBe(runId, $"class {errorClass}");
+            results.ShouldHaveSingleItem($"class {errorClass}").Id.ShouldBe(runIds[0], $"class {errorClass}");
         }
-    }
 
-    [Fact]
-    public async Task Query_for_the_unknown_error_class_includes_failed_runs_without_a_class_and_no_other_status()
-    {
         // A row written before error classes existed has an error and no class; a failed row can also carry no error
-        // at all. The statistics count both as Unknown, so the list has to return both.
+        // at all. Both are Unknown, for the list and for the statistics.
         var unclassified = TraconId.NewId();
         await FailRunAsync(unclassified, errorClass: null);
 
@@ -142,8 +162,7 @@ public abstract partial class RunStoreContract
         await Store.StartRunAsync(TestData.Run(errorless));
         await Store.CompleteRunAsync(new RunCompletion { RunId = errorless, Status = RunStatus.Failed, CompletedAt = DateTimeOffset.UtcNow });
 
-        var unknown = TraconId.NewId();
-        await FailRunAsync(unknown, RunErrorClass.Unknown);
+        expected[RunErrorClass.Unknown].AddRange([unclassified, errorless]);
 
         // None of these failed: a missing class on them is not an unknown failure.
         var completed = TraconId.NewId();
@@ -156,81 +175,45 @@ public abstract partial class RunStoreContract
 
         await Store.StartRunAsync(TestData.Run(TraconId.NewId()));
 
-        var results = await Store.QueryRunsAsync(new RunQuery { ErrorClass = RunErrorClass.Unknown });
+        var unknown = await Store.QueryRunsAsync(new RunQuery { ErrorClass = RunErrorClass.Unknown });
 
-        results.Select(static run => run.Id).ShouldBe([unclassified, errorless, unknown], ignoreOrder: true);
+        unknown.Select(static run => run.Id).ShouldBe(expected[RunErrorClass.Unknown], ignoreOrder: true);
 
         (await Store.QueryRunsAsync(new RunQuery { ErrorClass = RunErrorClass.Unknown, Statuses = [RunStatus.Completed] }))
             .ShouldBeEmpty();
-    }
 
-    [Fact]
-    public async Task Query_applies_an_exclusive_start_upper_bound()
-    {
-        var bound = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
-        var before = TraconId.NewId();
-        var atBound = TraconId.NewId();
-        var after = TraconId.NewId();
-
-        await Store.StartRunAsync(TestData.Run(before) with { StartedAt = bound.AddSeconds(-1) });
-        await Store.StartRunAsync(TestData.Run(atBound) with { StartedAt = bound });
-        await Store.StartRunAsync(TestData.Run(after) with { StartedAt = bound.AddSeconds(1) });
-
-        var results = await Store.QueryRunsAsync(new RunQuery { StartedBefore = bound });
-
-        results.ShouldHaveSingleItem().Id.ShouldBe(before);
-
-        var window = await Store.QueryRunsAsync(new RunQuery
-        {
-            StartedAfter = bound.AddSeconds(-1),
-            StartedBefore = bound.AddSeconds(1),
-        });
-
-        window.ShouldHaveSingleItem().Id.ShouldBe(atBound);
-    }
-
-    [Fact]
-    public async Task Error_class_totals_of_the_statistics_match_the_runs_the_list_returns()
-    {
-        // The console links each error class of the statistics to the run list. The count it shows and the list it
-        // opens have to agree: failed runs only, child runs included, the same start bound.
-        var now = DateTimeOffset.UtcNow;
-        var since = now.AddHours(-1);
-        var root = TraconId.NewId();
-
-        await FailRunAsync(root, RunErrorClass.ProviderError, now.AddMinutes(-10));
+        // A failed child run counts; a run that started before the bound does not.
+        var root = expected[RunErrorClass.ProviderError][0];
         var child = TraconId.NewId();
-        await Store.StartRunAsync(TestData.Run(child) with { StartedAt = now.AddMinutes(-8), ParentRunId = root, RootRunId = root, Depth = 1 });
+        await Store.StartRunAsync(TestData.Run(child) with { ParentRunId = root, RootRunId = root, Depth = 1 });
         await Store.CompleteRunAsync(new RunCompletion
         {
             RunId = child,
             Status = RunStatus.Failed,
-            CompletedAt = now,
+            CompletedAt = DateTimeOffset.UtcNow,
             Error = new RunError { Type = "upstream_error", Message = "boom", Class = RunErrorClass.ProviderError },
         });
-        await FailRunAsync(TraconId.NewId(), RunErrorClass.ProviderError, since.AddMinutes(-5));
-        await FailRunAsync(TraconId.NewId(), errorClass: null, now.AddMinutes(-7));
+        expected[RunErrorClass.ProviderError].Add(child);
 
-        var errorless = TraconId.NewId();
-        await Store.StartRunAsync(TestData.Run(errorless) with { StartedAt = now.AddMinutes(-6) });
-        await Store.CompleteRunAsync(new RunCompletion { RunId = errorless, Status = RunStatus.Failed, CompletedAt = now });
+        await FailRunAsync(TraconId.NewId(), RunErrorClass.ProviderError, since.AddMinutes(-5));
 
         var statistics = await Store.GetStatisticsAsync(new RunStatisticsQuery { StartedAfter = since });
 
         statistics.ByErrorClass.Select(static entry => (entry.Class, entry.TotalRuns)).ShouldBe(
-            [(RunErrorClass.ProviderError, 2L), (RunErrorClass.Unknown, 2L)], ignoreOrder: true);
+            expected.Select(static pair => (pair.Key, (long)pair.Value.Count)), ignoreOrder: true);
 
-        foreach (var entry in statistics.ByErrorClass)
+        foreach (var (errorClass, runIds) in expected)
         {
             var listed = await Store.QueryRunsAsync(new RunQuery
             {
-                ErrorClass = entry.Class,
+                ErrorClass = errorClass,
                 Statuses = [RunStatus.Failed],
                 StartedAfter = since,
                 OnlyRootRuns = false,
+                Take = 200,
             });
 
-            listed.Count.ShouldBe((int)entry.TotalRuns, $"class {entry.Class}");
+            listed.Select(static run => run.Id).ShouldBe(runIds, ignoreOrder: true, $"class {errorClass}");
         }
     }
 

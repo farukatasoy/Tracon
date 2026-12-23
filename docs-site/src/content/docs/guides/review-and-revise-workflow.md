@@ -1,6 +1,6 @@
 ---
 title: A workflow that a person can send back
-description: Build a code graph where a person approves a draft or sends it back to its writer, with a revision limit, node time limits, a budget and a per-function concurrency limit.
+description: Build a code graph where a person approves a draft or sends it back, with limits on revisions, node time, budget and concurrency.
 ---
 
 How do you build a workflow where an agent writes, code checks the draft, a person approves it
