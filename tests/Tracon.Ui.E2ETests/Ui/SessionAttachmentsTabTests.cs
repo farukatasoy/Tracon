@@ -37,8 +37,8 @@ public sealed class SessionAttachmentsTabTests(BrowserFixture browsers)
 
         await using var session = await Session.OpenAsync(browsers, host);
         await session.Page.GotoAsync(host.UiAddress);
-        await session.Page.GetByLabel("Token").FillAsync(Token);
-        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Continue" }).ClickAsync();
+        await session.Page.GetByLabel("Token").First.FillAsync(Token);
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Continue", Exact = true }).ClickAsync();
         await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Dashboard" }).First).ToBeVisibleAsync();
 
         await session.Page.GotoAsync($"{host.UiAddress}/sessions/{SessionId}");
@@ -46,7 +46,7 @@ public sealed class SessionAttachmentsTabTests(BrowserFixture browsers)
 
         var files = session.Page.GetByRole(AriaRole.Group, new() { Name = "Attachments", Exact = true });
         await Expect(files.GetByRole(AriaRole.Cell, new() { Name = "notes.txt", Exact = true })).ToBeVisibleAsync();
-        await Expect(session.Page.GetByText("elsewhere.txt")).ToHaveCountAsync(0);
+        await Expect(session.Page.GetByText("elsewhere.txt", new() { Exact = true })).ToHaveCountAsync(0);
 
         var download = await session.Page.RunAndWaitForDownloadAsync(
             () => files.GetByRole(AriaRole.Button, new() { Name = "Download notes.txt", Exact = true }).ClickAsync());

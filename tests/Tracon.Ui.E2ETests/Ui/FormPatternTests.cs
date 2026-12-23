@@ -25,7 +25,7 @@ public sealed class FormPatternTests(BrowserFixture browsers)
         var writes = WritesUnder(session.Page, "/api/mcp-servers/");
 
         await session.Page.GotoAsync($"{host.UiAddress}/mcp");
-        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Add server" }).ClickAsync();
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Add server", Exact = true }).ClickAsync();
         await session.Page.GetByPlaceholder("https://mcp.example.com/mcp", new() { Exact = true })
             .FillAsync("https://mcp.sample.test/mcp");
 
@@ -80,7 +80,7 @@ public sealed class FormPatternTests(BrowserFixture browsers)
         var writes = WritesUnder(session.Page, "/api/evals/");
 
         await session.Page.GotoAsync($"{host.UiAddress}/evals");
-        await session.Page.GetByRole(AriaRole.Button, new() { Name = "New suite" }).ClickAsync();
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "New suite", Exact = true }).ClickAsync();
         await session.Page.GetByPlaceholder("customer-support-agent", new() { Exact = true }).FillAsync("support");
 
         await RefusesThenSendsAsync(
@@ -116,7 +116,7 @@ public sealed class FormPatternTests(BrowserFixture browsers)
     private static async Task OpenScheduleFormAsync(IPage page, UiHost host)
     {
         await page.GotoAsync($"{host.UiAddress}/jobs");
-        await page.GetByRole(AriaRole.Button, new() { Name = "New schedule" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New schedule", Exact = true }).ClickAsync();
         await page.GetByTestId("schedule-handler-key").SelectOptionAsync(JobHandlerKeys.AgentBatch);
         await page.GetByPlaceholder("summarizer", new() { Exact = true }).FillAsync("support");
         await page.Locator("textarea").FillAsync("[\"hello\"]");

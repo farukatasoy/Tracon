@@ -270,7 +270,7 @@ public sealed class LayoutTests(BrowserFixture browsers)
         await session.Page.SetViewportSizeAsync(375, 812);
         await session.Page.GotoAsync($"{host.UiAddress}/sessions/every-tab-session");
 
-        await Expect(session.Page.GetByRole(AriaRole.Tab)).ToHaveCountAsync(5);
+        await Expect(session.Page.Locator("[role=tab]")).ToHaveCountAsync(5);
         await AssertNoHorizontalOverflowAsync(session.Page, "Session detail with every tab");
     }
 

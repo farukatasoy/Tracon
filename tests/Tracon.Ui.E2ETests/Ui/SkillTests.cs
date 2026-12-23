@@ -193,7 +193,7 @@ public sealed class SkillTests(BrowserFixture browsers)
         await SaveSkillAsync(api, "echo reviewed-v1");
 
         var review = await ReviewAsync(session, host);
-        var expires = review.GetByLabel("Expires");
+        var expires = review.GetByLabel("Expires").First;
         var grant = review.GetByRole(AriaRole.Button, new() { Name = "Grant", Exact = true });
 
         await expires.FillAsync("2000-01-01T10:00");
