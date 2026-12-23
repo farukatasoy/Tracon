@@ -98,8 +98,9 @@ public interface IRunStore
     /// <param name="info">The start information.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The effective record as it now stands, persisted. <see cref="RunRecord.UserId"/>
-    /// and <see cref="RunRecord.Labels"/> reflect this call's own COALESCE
+    /// The effective record as it now stands, persisted. <see cref="RunRecord.UserId"/>,
+    /// <see cref="RunRecord.Labels"/>, <see cref="RunRecord.ContinuedFromRunId"/> and
+    /// <see cref="RunRecord.Culture"/> reflect this call's own COALESCE
     /// against the previous row (see <strong>Idempotency</strong> below), not
     /// necessarily the values this call was given.
     /// </returns>
@@ -126,8 +127,8 @@ public interface IRunStore
     /// </para>
     /// <para>
     /// Every field is overwritten by the second call <strong>except</strong>
-    /// <see cref="RunStartInfo.UserId"/>, <see cref="RunStartInfo.Labels"/> and
-    /// <see cref="RunStartInfo.ContinuedFromRunId"/>,
+    /// <see cref="RunStartInfo.UserId"/>, <see cref="RunStartInfo.Labels"/>,
+    /// <see cref="RunStartInfo.ContinuedFromRunId"/> and <see cref="RunStartInfo.Culture"/>,
     /// which are COALESCED: a <see langword="null"/> value on the second call
     /// leaves the previous value in place, a non-null value replaces it. The
     /// reason is attribution: the first write (typically inside the HTTP
@@ -136,7 +137,10 @@ public interface IRunStore
     /// read identity from) usually does not, and must not erase what the
     /// first write recorded. The link of a continuation follows the same rule:
     /// the party that opens the continuation writes it, and the engine that
-    /// runs it does not know it.
+    /// runs it does not know it. The culture follows it too: a queued row holds
+    /// the culture the run was requested with, and a run Tracon starts from this
+    /// one reads it back from the row, as does <see cref="ClaimOrphanedRunsAsync"/>
+    /// for a continuation it queues.
     /// </para>
     /// <para>
     /// A row never changes hands: when <see cref="RunStartInfo.RunId"/> names a run that another tenant holds, the call writes

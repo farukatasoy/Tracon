@@ -213,6 +213,7 @@ internal static partial class AgentEndpoints
                 UserId = queuedUserId,
                 Labels = queuedLabels,
                 SessionId = request.SessionId,
+                Culture = RunCulture.Recorded(request.Culture),
             },
             cancellationToken).ConfigureAwait(false);
 

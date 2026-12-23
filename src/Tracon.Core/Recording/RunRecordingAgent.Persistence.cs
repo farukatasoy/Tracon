@@ -94,6 +94,7 @@ public sealed partial class RunRecordingAgent
                 Variant = start.Variant,
                 ReplayOfRunId = start.ReplayOfRunId,
                 ContinuedFromRunId = start.ContinuedFromRunId,
+                Culture = RecordedCulture(start.Scope),
             },
             ExtractQuery(input),
             cancellationToken).ConfigureAwait(false);
@@ -116,6 +117,26 @@ public sealed partial class RunRecordingAgent
 
         // A document nothing may keep (a front end's state) has its name, size and hash in the event above and no content.
         await SaveInputAsync(start, TurnDocuments.WithoutUnrecorded(input), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The culture the row stores. A value longer than a store holds is left out with a warning: it reached the run past
+    /// the HTTP input (a job payload written by hand), and recording never fails a run. The scope keeps the value, so
+    /// the sub-agents of this run still resolve with it.
+    /// </summary>
+    private string? RecordedCulture(AgentRunScope scope)
+    {
+        if (scope.Culture is { Length: > RunCulture.MaxLength } tooLong && _logger.IsEnabled(LogLevel.Warning))
+        {
+            _logger.LogWarning(
+                "Run {RunId} was requested with a culture of {Length} characters. The run record holds at most " +
+                "{MaxLength} characters, so it stores no culture.",
+                scope.RunId,
+                tooLong.Length,
+                RunCulture.MaxLength);
+        }
+
+        return RunCulture.Recorded(scope.Culture);
     }
 
     /// <summary>

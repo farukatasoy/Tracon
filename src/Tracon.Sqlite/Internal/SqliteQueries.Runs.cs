@@ -138,7 +138,7 @@ internal sealed partial class SqliteQueries
             RETURNING id, tenant_id, agent_name, session_id, status, started_at, completed_at, is_streaming,
                       model_id, kind, workflow_name, agent_version, experiment_id, variant, replay_of_run_id,
                       parent_run_id, root_run_id, depth, event_count, error_type, error_message, error_class,
-                      error_fingerprint, continued_from_run_id, cancel_requested_at;
+                      error_fingerprint, continued_from_run_id, cancel_requested_at, culture;
             """;
 
         // attribution filter, written ONCE and reused by the run list
@@ -225,7 +225,7 @@ internal sealed partial class SqliteQueries
             (SELECT {TreeSum("cache_write_long_input_tokens", "sub", false)} FROM {Schema}runs sub WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id),
             (SELECT {ExactSum("sub.cache_write_cost")} FROM {Schema}runs sub WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id),
             r.cancel_requested_at,
-            r.cost_includes_other_models
+            r.cost_includes_other_models, r.culture
             """;
 
         SelectRun = $"""

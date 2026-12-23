@@ -247,7 +247,10 @@ public sealed class TraceRunKeyMigrationTests(SqlServerFixture fixture)
 
         foreach (var runId in new[] { data.Retried, data.Tied, data.Spread, data.SharedFirst, data.SharedLast, data.Plain })
         {
-            await context.Runs.StartRunAsync(TestData.Run(runId));
+            // Written by hand: today's store writes columns later migrations add, and this schema is the one before this migration.
+            await context.ExecuteAsync(
+                $"INSERT INTO {schemaName}.runs (id, tenant_id, agent_name, status, started_at, is_streaming) " +
+                $"VALUES ('{runId}', N'{Tenant}', N'test-agent', 0, SYSDATETIMEOFFSET(), 0);");
         }
 
         // A run that was written under two trace ids; the first header has an end and the second has none.

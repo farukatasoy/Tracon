@@ -142,10 +142,10 @@ internal sealed partial class SqliteQueries : SqlQueriesBase
         return $"""
             INSERT INTO {Schema}runs (id, tenant_id, agent_name, session_id, model_id, model_provider, status, started_at, is_streaming, event_count,
                                        parent_run_id, root_run_id, depth, kind, workflow_name, agent_version, experiment_id, variant,
-                                       replay_of_run_id, user_id, labels, continued_from_run_id)
+                                       replay_of_run_id, user_id, labels, continued_from_run_id, culture)
             VALUES (@id, @tenant_id, @agent_name, @session_id, @model_id, @model_provider, @status, @started_at, @is_streaming, 0,
                     @parent_run_id, @root_run_id, @depth, @kind, @workflow_name, @agent_version, @experiment_id, @variant,
-                    @replay_of_run_id, @user_id, @labels, @continued_from_run_id)
+                    @replay_of_run_id, @user_id, @labels, @continued_from_run_id, @culture)
             ON CONFLICT (id) DO UPDATE SET
                 tenant_id     = excluded.tenant_id,
                 agent_name    = excluded.agent_name,
@@ -173,6 +173,9 @@ internal sealed partial class SqliteQueries : SqlQueriesBase
                 -- party that opens a continuation writes the row with the link; the
                 -- engine that runs it writes it again and does not know the link.
                 continued_from_run_id = COALESCE(excluded.continued_from_run_id, continued_from_run_id),
+                -- COALESCE for the same reason: the queued row holds the requested culture, and a later write of the same
+                -- run that carries none keeps it.
+                culture       = COALESCE(excluded.culture, culture),
                 -- 🚨 COALESCE, not a plain overwrite. This is an UPSERT:
                 -- a queued run's placeholder row is written during the HTTP
                 -- request, where the user IS known, and rewritten later by the
@@ -183,7 +186,7 @@ internal sealed partial class SqliteQueries : SqlQueriesBase
                 -- unset for the same run, so preserving is always correct.
                 user_id       = COALESCE(excluded.user_id, user_id),
                 labels        = COALESCE(excluded.labels, labels){guard}
-            RETURNING user_id, labels, agent_name, session_id, model_id, model_provider, workflow_name, variant, started_at, continued_from_run_id;
+            RETURNING user_id, labels, agent_name, session_id, model_id, model_provider, workflow_name, variant, started_at, continued_from_run_id, culture;
             """;
     }
 

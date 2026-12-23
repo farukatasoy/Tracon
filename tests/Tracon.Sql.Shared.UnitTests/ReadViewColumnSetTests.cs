@@ -52,6 +52,7 @@ public sealed class ReadViewColumnSetTests
         "cache_write_price_per_mtok",
         "cache_write_long_price_per_mtok",
         "cost_includes_other_models",
+        "culture",
     ];
 
     /// <summary>

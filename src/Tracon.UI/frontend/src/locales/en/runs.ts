@@ -79,6 +79,7 @@ export const enRuns = {
   "runDetail.forStep": 'step',
   "runDetail.forSession": 'session',
   "runDetail.forUser": 'run by',
+  "runDetail.culture": 'culture',
   "runDetail.calledBy": 'called by',
   "runDetail.related": 'Related',
   "runDetail.continuationOf": 'continued from',

@@ -357,6 +357,14 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
                 {t('runDetail.forUser')} <Mono>{record.userId}</Mono>
               </>
             )}
+            {record.culture != null && (
+              <>
+                <span className="text-subtle">·</span>
+                <span data-testid="run-culture">
+                  {t('runDetail.culture')} <Mono>{record.culture}</Mono>
+                </span>
+              </>
+            )}
             {record.labels != null &&
               Object.entries(record.labels).map(([key, value]) => (
                 <Badge key={key} tone="neutral">

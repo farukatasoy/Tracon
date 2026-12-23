@@ -35,8 +35,8 @@ namespace Tracon;
 /// counts in the same experiment arm: the tool call and its answer are one turn,
 /// and a definition saved while the approval waited must not change it halfway.
 /// An agent whose source keeps no version history (a code agent) runs its current
-/// version. The culture is not stored on the run record, so the new run uses the
-/// default instructions.
+/// version. The new run also uses the culture the run that asked for approval
+/// recorded (<see cref="RunRecord.Culture"/>).
 /// </para>
 /// <para>
 /// An agent that declares parameters resumes with the values the source run
@@ -146,9 +146,10 @@ internal sealed class ApprovalResumeJobHandler(
             // Resolving the CURRENT version here ran the tool call's
             // answer on a definition saved while the approval waited, and the
             // run fell out of the experiment arm its first half counted in.
+            // The culture is the source run's for the same reason: the tool call and its answer are one turn.
             Microsoft.Agents.AI.AIAgent? resolved;
             (resolved, pinnedVersion) = await SourceRunAgentResolver
-                .ResolveAsync(catalog, agentName, source.AgentVersion, culture: null, cancellationToken)
+                .ResolveAsync(catalog, agentName, source.AgentVersion, source.Culture, cancellationToken)
                 .ConfigureAwait(false);
 
             agent = resolved
@@ -224,6 +225,7 @@ internal sealed class ApprovalResumeJobHandler(
                     ExperimentId = pinnedVersion is null ? null : source.ExperimentId,
                     Variant = pinnedVersion is null ? null : source.Variant,
                     ParameterValues = parameterValues,
+                    Culture = source.Culture,
                     BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -296,7 +298,7 @@ internal sealed class ApprovalResumeJobHandler(
         }
 
         var bound = await parameterFactory
-            .CompileAsync(found, culture: null, recorded.Values, cancellationToken)
+            .CompileAsync(found, source.Culture, recorded.Values, cancellationToken)
             .ConfigureAwait(false);
 
         return (bound, recorded.Values);

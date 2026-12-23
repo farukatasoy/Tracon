@@ -2868,6 +2868,8 @@ Tracon.RunRecord.ContinuedFromRunId.get -> System.Guid?
 Tracon.RunRecord.ContinuedFromRunId.init -> void
 Tracon.RunRecord.Cost.get -> Tracon.RunCost?
 Tracon.RunRecord.Cost.init -> void
+Tracon.RunRecord.Culture.get -> string?
+Tracon.RunRecord.Culture.init -> void
 Tracon.RunRecord.Depth.get -> int
 Tracon.RunRecord.Depth.init -> void
 Tracon.RunRecord.Equals(Tracon.RunRecord? other) -> bool
@@ -3065,6 +3067,8 @@ Tracon.RunStartInfo.AgentVersion.get -> int?
 Tracon.RunStartInfo.AgentVersion.init -> void
 Tracon.RunStartInfo.ContinuedFromRunId.get -> System.Guid?
 Tracon.RunStartInfo.ContinuedFromRunId.init -> void
+Tracon.RunStartInfo.Culture.get -> string?
+Tracon.RunStartInfo.Culture.init -> void
 Tracon.RunStartInfo.Depth.get -> int
 Tracon.RunStartInfo.Depth.init -> void
 Tracon.RunStartInfo.Equals(Tracon.RunStartInfo? other) -> bool

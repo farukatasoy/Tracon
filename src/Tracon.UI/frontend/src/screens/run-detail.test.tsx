@@ -203,6 +203,41 @@ describe('RunDetailScreen', () => {
       expect(link.getAttribute('href')).toContain(`/workflows/approval-flow?runId=${runId}`);
     }
   });
+
+  it('names the culture a run was requested with, and nothing for a run without one', async () => {
+    const common = [
+      {
+        method: 'GET' as const,
+        pattern: 'api/runs/:runId/events',
+        handler: () => new Response('', { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+      },
+      fixture('GET', 'api/runs/:runId/trace', { spans: [] }),
+      fixture('GET', 'api/runs/:runId/tree', []),
+      fixture('GET', 'api/runs/:runId/tools', []),
+    ];
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/runs/:runId', { ...runRecord(), status: 'Completed', culture: 'tr-TR' }),
+      ...common,
+    ]);
+
+    const first = renderScreen(<RunDetailScreen id={runId} />);
+
+    expect((await screen.findByTestId('run-culture')).textContent).toBe('culture tr-TR');
+
+    first.unmount();
+    restoreFetch();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/runs/:runId', { ...runRecord(), status: 'Completed', culture: null }),
+      ...common,
+    ]);
+
+    renderScreen(<RunDetailScreen id={runId} />);
+
+    expect(await screen.findByRole('link', { name: 'support' })).toBeTruthy();
+    expect(screen.queryByTestId('run-culture')).toBeNull();
+  });
 });
 
 describe('RunDetailScreen step run', () => {

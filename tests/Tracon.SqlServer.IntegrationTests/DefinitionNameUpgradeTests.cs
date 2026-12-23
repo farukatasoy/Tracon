@@ -378,7 +378,10 @@ public sealed class DefinitionNameUpgradeTests(SqlServerFixture fixture)
 
         await context.Sessions.SaveAsync(TestData.Session("Session-1") with { AgentName = "Writer" });
 
-        await context.Runs.StartRunAsync(TestData.Run(SeedRunId, "Writer") with { WorkflowName = "Review-Flow" });
+        // Written by hand: today's store writes columns later migrations add, and this schema stops before them.
+        await context.ExecuteAsync(
+            $"INSERT INTO {context.SchemaName}.runs (id, tenant_id, agent_name, workflow_name, status, started_at, is_streaming) " +
+            $"VALUES ('{SeedRunId}', N'{Tenant}', N'Writer', N'Review-Flow', 0, SYSDATETIMEOFFSET(), 0);");
         await context.Runs.AppendEventAsync(TestData.Event(SeedRunId, 0) with { Type = RunEventType.ToolInvoking, ToolName = "Get_Order" });
         await context.Runs.RecordToolInvocationAsync(new ToolInvocationRecord
         {

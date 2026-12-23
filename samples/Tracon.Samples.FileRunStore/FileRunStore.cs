@@ -117,14 +117,16 @@ public sealed class JsonFileRunStore : IRunStore
                 Variant = info.Variant,
                 ReplayOfRunId = info.ReplayOfRunId,
                 ContinuedFromRunId = info.ContinuedFromRunId,
+                Culture = info.Culture,
             };
 
             // An UPSERT: a queued run calls this twice with the SAME id. The
-            // second call must not reset the event log, and UserId, Labels and
-            // ContinuedFromRunId are COALESCED rather than overwritten -- see
-            // IRunStore.StartRunAsync. A continuation's row is written first,
-            // with its link, by the party that opens it; the engine that runs it
-            // writes it again without one.
+            // second call must not reset the event log, and UserId, Labels,
+            // ContinuedFromRunId and Culture are COALESCED rather than
+            // overwritten -- see IRunStore.StartRunAsync. A continuation's row
+            // is written first, with its link, by the party that opens it; the
+            // engine that runs it writes it again without one. The culture the
+            // caller asked for is on the queued row the same way.
             var isNew = !_runs.TryGetValue(record.Id, out var previous);
 
             if (!isNew)
@@ -150,6 +152,7 @@ public sealed class JsonFileRunStore : IRunStore
                     UserId = record.UserId ?? previous!.UserId,
                     Labels = record.Labels ?? previous!.Labels,
                     ContinuedFromRunId = record.ContinuedFromRunId ?? previous!.ContinuedFromRunId,
+                    Culture = record.Culture ?? previous!.Culture,
 
                     // A cancellation request written while the run was Queued survives the second write.
                     CancelRequestedAt = previous!.CancelRequestedAt,

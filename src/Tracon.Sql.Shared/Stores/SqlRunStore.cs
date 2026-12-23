@@ -120,6 +120,7 @@ internal sealed partial class SqlRunStore : IRunStore
             Variant = info.Variant,
             ReplayOfRunId = info.ReplayOfRunId,
             ContinuedFromRunId = info.ContinuedFromRunId,
+            Culture = info.Culture,
         };
 
         // Only the statement that moves a run out of the queue reads `status_queued`, and the ordinary start binds nothing it does
@@ -143,7 +144,7 @@ internal sealed partial class SqlRunStore : IRunStore
 
         // The UPSERT's OUTPUT/RETURNING clause reports what the row holds after the
         // write, not the values `record` was built from. Two things make them
-        // differ. The COALESCEd columns (user_id, labels, continued_from_run_id):
+        // differ. The COALESCEd columns (user_id, labels, continued_from_run_id, culture):
         // on a second StartRunAsync of a queued run, `record` carries whatever this
         // call's own info gave it (often null), while the row itself preserved the
         // FIRST call's values. And the text and the time columns: the store writes
@@ -169,6 +170,7 @@ internal sealed partial class SqlRunStore : IRunStore
                 Variant = stored.Variant,
                 StartedAt = stored.StartedAt,
                 ContinuedFromRunId = stored.ContinuedFromRunId,
+                Culture = stored.Culture,
             };
         }
 
@@ -230,6 +232,7 @@ internal sealed partial class SqlRunStore : IRunStore
         AddNullableText(command, "variant", record.Variant);
         AddNullableUuid(command, "replay_of_run_id", record.ReplayOfRunId);
         AddNullableUuid(command, "continued_from_run_id", record.ContinuedFromRunId);
+        AddNullableText(command, "culture", record.Culture);
         AddNullableText(command, "user_id", record.UserId);
         Dialect.AddJsonb(command, "labels", JsonStringMapCodec.Serialize(record.Labels));
 
@@ -253,7 +256,8 @@ internal sealed partial class SqlRunStore : IRunStore
             DbHelpers.GetNullableString(reader, 6),
             DbHelpers.GetNullableString(reader, 7),
             DbHelpers.GetTimestamp(reader, 8),
-            reader.IsDBNull(9) ? null : reader.GetGuid(9));
+            reader.IsDBNull(9) ? null : reader.GetGuid(9),
+            DbHelpers.GetNullableString(reader, 10));
 
     /// <summary>The columns of a started run that the <c>StartRunAsync</c> UPSERT reports back as the row holds them.</summary>
     private sealed record StoredRunStart(
@@ -266,7 +270,8 @@ internal sealed partial class SqlRunStore : IRunStore
         string? WorkflowName,
         string? Variant,
         DateTimeOffset StartedAt,
-        Guid? ContinuedFromRunId);
+        Guid? ContinuedFromRunId,
+        string? Culture);
 
     /// <inheritdoc />
     public async ValueTask AppendEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)

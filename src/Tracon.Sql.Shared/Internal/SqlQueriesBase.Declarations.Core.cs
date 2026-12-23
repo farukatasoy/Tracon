@@ -257,6 +257,7 @@ internal abstract partial class SqlQueriesBase
         new("cost_cache_write", RunColumnSource.Tree),
         new("cancel_requested_at", RunColumnSource.Own),
         new("cost_includes_other_models", RunColumnSource.Own),
+        new("culture", RunColumnSource.Own),
     ];
 
     /// <summary>Gets the query that inserts a tool invocation record.</summary>

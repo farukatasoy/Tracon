@@ -499,6 +499,7 @@
     "cache_write_long_price_per_mtok": "d:6.0000000000",
     "cancel_requested_at": null,
     "cost_includes_other_models": false,
+    "culture": "tr-TR",
     "tenant_id": "default",
     "is_streaming": false,
     "depth": 0,

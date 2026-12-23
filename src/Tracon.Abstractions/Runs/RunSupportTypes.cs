@@ -467,6 +467,17 @@ public sealed record RunStartInfo
     /// runs it then writes the row again and does not know the link.
     /// </remarks>
     public Guid? ContinuedFromRunId { get; init; }
+
+    /// <summary>
+    /// Gets the culture the run was requested with, exactly as the caller wrote it (for example <c>"tr"</c> or
+    /// <c>"tr-TR"</c>), or <see langword="null"/> when none was requested.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="RunRecord.Culture"/>. Like <see cref="UserId"/> and <see cref="ContinuedFromRunId"/>, the value
+    /// survives a second <c>StartRunAsync</c> with the same <see cref="RunId"/> that carries none: the store keeps the
+    /// value the first write stored. At most 85 UTF-16 code units; SQL Server refuses a longer value.
+    /// </remarks>
+    public string? Culture { get; init; }
 }
 
 /// <summary>Everything needed to close a run.</summary>

@@ -520,6 +520,7 @@ internal sealed class RunReconciliationService(
                 Labels = labels,
                 SessionId = record.SessionId,
                 ContinuedFromRunId = record.Id,
+                Culture = record.Culture,
             },
             cancellationToken).ConfigureAwait(false);
 

@@ -152,7 +152,7 @@ internal sealed partial class SqlServerQueries
                    inserted.variant, inserted.replay_of_run_id, inserted.parent_run_id, inserted.root_run_id,
                    inserted.depth, inserted.event_count, inserted.error_type, inserted.error_message,
                    inserted.error_class, inserted.error_fingerprint, inserted.continued_from_run_id,
-                   inserted.cancel_requested_at
+                   inserted.cancel_requested_at, inserted.culture
               FROM {Schema}.runs AS r
              WHERE r.id IN (
                        SELECT TOP (@max) id FROM {Schema}.runs
@@ -275,7 +275,7 @@ internal sealed partial class SqlServerQueries
             r.cache_write_price_per_mtok, r.cache_write_long_price_per_mtok,
             tree.cache_write_input_tokens, tree.cache_write_long_input_tokens, tree.cost_cache_write,
             r.cancel_requested_at,
-            r.cost_includes_other_models
+            r.cost_includes_other_models, r.culture
             """;
 
         SelectRun = $"""

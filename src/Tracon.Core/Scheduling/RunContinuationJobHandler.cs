@@ -200,7 +200,7 @@ internal sealed class RunContinuationJobHandler(
             if (parameterValues is not null)
             {
                 compiled = await compiler
-                    .CompileParameterizedAsync(definition, culture: null, parameterValues, playback.Wrap, cancellationToken)
+                    .CompileParameterizedAsync(definition, source.Culture, parameterValues, playback.Wrap, cancellationToken)
                     .ConfigureAwait(false);
             }
             else
@@ -208,7 +208,7 @@ internal sealed class RunContinuationJobHandler(
                 var callable = await compiler.ResolveCallableAgentsAsync(definition, cancellationToken).ConfigureAwait(false);
 
                 compiled = await compiler
-                    .CompileAsync(definition, callable, playback.Wrap, culture: null, cancellationToken)
+                    .CompileAsync(definition, callable, playback.Wrap, source.Culture, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -248,6 +248,7 @@ internal sealed class RunContinuationJobHandler(
                     Variant = variant,
                     ContinuedFromRunId = sourceRunId,
                     ParameterValues = parameterValues,
+                    Culture = source.Culture,
                     BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
                 },
                 cancellationToken).ConfigureAwait(false);
