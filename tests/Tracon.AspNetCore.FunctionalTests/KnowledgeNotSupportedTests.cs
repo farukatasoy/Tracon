@@ -32,4 +32,17 @@ public sealed class KnowledgeNotSupportedTests
         body.ShouldContain("vector search store");
         body.ShouldNotContain("Tracon", Case.Sensitive);
     }
+
+    [Fact]
+    public async Task The_collection_list_without_a_vector_store_answers_501()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        using var response = await host.Client.GetAsync(
+            new Uri("/tracon/api/knowledge", UriKind.Relative), TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotImplemented, body);
+        body.ShouldContain("vector search store");
+    }
 }

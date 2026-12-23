@@ -120,6 +120,10 @@ internal class CountingKnowledgeStore : IVectorSearchStore
         => new(0);
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(string tenantId, CancellationToken cancellationToken = default)
+        => new([]);
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<string>> ListSourcesAsync(string tenantId, string collection, CancellationToken cancellationToken = default)
         => new([]);
 }

@@ -86,7 +86,7 @@ public sealed class AuditCoverageTests
         [typeof(IPendingApprovalStore)] = "machine-written: the approval inbox; the DECISION is audited at the endpoint",
         [typeof(IWorkflowResponseStore)] = "machine-written: the record of an answer to a workflow request; the ANSWER is audited at the respond endpoint (workflow.respond, fail-closed)",
         [typeof(IWorkflowRequestStore)] = "machine-written: the projection of the requests a workflow run waits on; the ANSWER is audited at the respond endpoint (workflow.respond, fail-closed) and the expiry closes the run it names",
-        [typeof(IVectorSearchStore)] = "machine-written: embedding index",
+        [typeof(IVectorSearchStore)] = "endpoint-audited: KnowledgeEndpoints writes 'knowledge.upload' and 'knowledge.delete'",
         [typeof(IAttachmentStore)] = "machine-written: uploaded blob content",
         [typeof(IEvalStore)] = "endpoint-audited: EvalEndpoints calls AuditRecorder",
         [typeof(IApiKeyStore)] = "endpoint-audited: ApiKeyEndpoints calls AuditRecorder",

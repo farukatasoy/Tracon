@@ -6822,6 +6822,42 @@
         }
       }
     },
+    "/tracon/api/knowledge": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Knowledge"
+        ],
+        "summary": "Lists the collections and how many sources each one holds.",
+        "description": "Only the calling tenant\u0027s collections are listed, ordered by name. A collection is listed while it holds a source: the first upload creates it, and deleting its last source removes it. Without a vector search store and an embedding generator the response is 501.",
+        "operationId": "TraconListKnowledgeCollections",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeCollectionSummary"
+                  }
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/knowledge/{collection}/documents": {
       "post": {
         "tags": [
@@ -6936,6 +6972,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Not Implemented",
             "content": {
@@ -6956,7 +7002,7 @@
           "Knowledge"
         ],
         "summary": "Deletes all chunks of a source.",
-        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. Without a vector search store and an embedding generator the response is 501.",
+        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. A source id that holds \u0027/\u0027 is sent percent-encoded, as every typed client sends it. Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconDeleteKnowledgeDocument",
         "parameters": [
           {
@@ -6979,6 +7025,16 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "501": {
             "description": "Not Implemented",
@@ -15512,6 +15568,29 @@
           }
         },
         "description": "The result of manually scoring a run."
+      },
+      "KnowledgeCollectionSummary": {
+        "required": [
+          "name",
+          "sourceCount"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The collection name."
+          },
+          "sourceCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The number of sources in the collection. A source of many chunks counts once.",
+            "format": "int32"
+          }
+        },
+        "description": "A knowledge collection of one tenant and how many sources it holds."
       },
       "KnowledgeSearchMode": {
         "enum": [

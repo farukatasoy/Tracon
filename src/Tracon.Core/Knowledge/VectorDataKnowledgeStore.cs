@@ -261,6 +261,44 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A vector store has no grouping, so the head record of every source of the tenant is read and counted: the cost
+    /// grows with the number of sources.
+    /// </remarks>
+    public async ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var tenant = AmbientTenantScope.Normalize(tenantId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!await ExistsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        // A rewrite that failed can leave two head records of one source, so the sources are counted, not the records.
+        var collections = new SortedDictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        await foreach (var record in ReadAsync(VectorDataKnowledgeSchema.TenantHeads(tenant), cancellationToken)
+            .ConfigureAwait(false))
+        {
+            RequireInside(record, tenant, collection: null, sourceId: null);
+
+            var name = Text(record, VectorDataKnowledgeSchema.CollectionField);
+
+            if (!collections.TryGetValue(name, out var sources))
+            {
+                collections.Add(name, sources = new HashSet<string>(StringComparer.Ordinal));
+            }
+
+            sources.Add(Text(record, VectorDataKnowledgeSchema.SourceField));
+        }
+
+        return [.. collections.Select(static entry => new KnowledgeCollectionSummary { Name = entry.Key, SourceCount = entry.Value.Count })];
+    }
+
+    /// <inheritdoc />
     public void Dispose() => _collection?.Dispose();
 
     private static string Text(Dictionary<string, object?> record, string field)
@@ -270,10 +308,11 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
     /// Fails the call when a record is not one the filter asked for. The message carries nothing of the record: its
     /// content may belong to another tenant.
     /// </summary>
-    private static void RequireInside(Dictionary<string, object?> record, string tenant, string collection, string? sourceId)
+    private static void RequireInside(Dictionary<string, object?> record, string tenant, string? collection, string? sourceId)
     {
         if (!string.Equals(Text(record, VectorDataKnowledgeSchema.TenantField), tenant, StringComparison.Ordinal)
-            || !string.Equals(Text(record, VectorDataKnowledgeSchema.CollectionField), collection, StringComparison.Ordinal)
+            || (collection is not null
+                && !string.Equals(Text(record, VectorDataKnowledgeSchema.CollectionField), collection, StringComparison.Ordinal))
             || (sourceId is not null
                 && !string.Equals(Text(record, VectorDataKnowledgeSchema.SourceField), sourceId, StringComparison.Ordinal)))
         {

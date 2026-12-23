@@ -2244,6 +2244,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the collections and how many sources each one holds.
+         * @description Only the calling tenant's collections are listed, ordered by name. A collection is listed while it holds a source: the first upload creates it, and deleting its last source removes it. Without a vector search store and an embedding generator the response is 501.
+         */
+        get: operations["TraconListKnowledgeCollections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/{collection}/documents": {
         parameters: {
             query?: never;
@@ -2280,7 +2300,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes all chunks of a source.
-         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. Without a vector search store and an embedding generator the response is 501.
+         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. A source id that holds '/' is sent percent-encoded, as every typed client sends it. Without a vector search store and an embedding generator the response is 501.
          */
         delete: operations["TraconDeleteKnowledgeDocument"];
         options?: never;
@@ -5737,6 +5757,16 @@ export interface components {
             scores?: components["schemas"]["RunScore"][];
             /** @description The normalized failures reported by judges. */
             failures?: components["schemas"]["JudgeFailure"][];
+        };
+        /** @description A knowledge collection of one tenant and how many sources it holds. */
+        KnowledgeCollectionSummary: {
+            /** @description The collection name. */
+            name: string;
+            /**
+             * Format: int32
+             * @description The number of sources in the collection. A source of many chunks counts once.
+             */
+            sourceCount: number | string;
         };
         /**
          * @description How a knowledge search ranks the chunks of a collection.
@@ -10256,6 +10286,7 @@ export type JobTriggerRequest = components['schemas']['JobTriggerRequest'];
 export type JsonElement = components['schemas']['JsonElement'];
 export type JudgeFailure = components['schemas']['JudgeFailure'];
 export type JudgeRunResponse = components['schemas']['JudgeRunResponse'];
+export type KnowledgeCollectionSummary = components['schemas']['KnowledgeCollectionSummary'];
 export type KnowledgeSearchMode = components['schemas']['KnowledgeSearchMode'];
 export type LiveVoiceSessionCreateRequest = components['schemas']['LiveVoiceSessionCreateRequest'];
 export type LiveVoiceSessionCreateResponse = components['schemas']['LiveVoiceSessionCreateResponse'];
@@ -15017,6 +15048,35 @@ export interface operations {
             };
         };
     };
+    TraconListKnowledgeCollections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCollectionSummary"][];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     TraconListKnowledgeDocuments: {
         parameters: {
             query?: never;
@@ -15035,6 +15095,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Not Implemented */
@@ -15128,6 +15197,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
             /** @description Not Implemented */
             501: {

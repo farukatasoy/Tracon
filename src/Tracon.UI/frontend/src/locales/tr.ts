@@ -5,6 +5,7 @@ import { trRuns } from './tr/runs';
 import { trWorkflows } from './tr/workflows';
 import { trOperations } from './tr/operations';
 import { trSettings } from './tr/settings';
+import { trKnowledge } from './tr/knowledge';
 
 /**
  * Turkish message catalogue.
@@ -29,4 +30,5 @@ export const tr: Messages = {
   ...trWorkflows,
   ...trOperations,
   ...trSettings,
+  ...trKnowledge,
 };

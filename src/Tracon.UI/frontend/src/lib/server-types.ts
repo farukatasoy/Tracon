@@ -105,6 +105,7 @@ export type JobRecord = Fix<Generated.JobRecord, 'attempt' | 'doneItems' | 'fail
 export type JobSchedule = Fix<Generated.JobSchedule, 'enabled' | 'id' | 'lane' | 'payload' | 'timeZone'>;
 export type JudgeFailure = Generated.JudgeFailure;
 export type JudgeRunResponse = Omit<Generated.JudgeRunResponse, 'failures' | 'scores'> & { failures: JudgeFailure[]; scores: RunScore[] };
+export type KnowledgeCollectionSummary = Fix<Generated.KnowledgeCollectionSummary, 'sourceCount'>;
 export type McpPromptArgumentSummary = Fix<Generated.McpPromptArgumentSummary, 'required'>;
 export type McpPromptSummary = Omit<Generated.McpPromptSummary, 'arguments'> & { arguments: McpPromptArgumentSummary[] };
 export type McpRefreshResponse = Fix<Generated.McpRefreshResponse, 'toolCount'>;

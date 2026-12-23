@@ -273,6 +273,20 @@ describe('definition round trip', () => {
     expect(request.memory).toEqual(definition.memory);
   });
 
+  it('round-trips vector search with its knowledge collection', () => {
+    const searching = {
+      enableFileMemory: false,
+      enableTodo: false,
+      enableTextSearch: false,
+      enableVectorSearch: true,
+      vectorCollection: 'policies',
+      enableConversationMemory: false,
+      conversationMemorySearch: 'BeforeEachTurn' as const,
+    };
+
+    expect(toRequest(fromDefinition({ ...definition, memory: searching })).memory).toEqual(searching);
+  });
+
   it('still drops a memory block in which nothing is turned on', () => {
     const nothingOn = {
       enableFileMemory: false,

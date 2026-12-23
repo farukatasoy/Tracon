@@ -116,6 +116,7 @@ public sealed class SourceLanguageTests
         "src/Tracon.UI/frontend/src/locales/tr/workflows.ts",
         "src/Tracon.UI/frontend/src/locales/tr/operations.ts",
         "src/Tracon.UI/frontend/src/locales/tr/settings.ts",
+        "src/Tracon.UI/frontend/src/locales/tr/knowledge.ts",
         // The embeddable widget's own small dictionary is deliberately
         // separate from the console's locales/ — same status, split into
         // its own file (not embed/locale.ts, which also carries English) so this

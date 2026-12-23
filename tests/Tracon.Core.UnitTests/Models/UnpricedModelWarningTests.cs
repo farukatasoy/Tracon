@@ -311,6 +311,9 @@ public sealed class UnpricedModelWarningTests
         public ValueTask<int> DeleteSourceAsync(string tenantId, string collection, string sourceId, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(string tenantId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public ValueTask<IReadOnlyList<string>> ListSourcesAsync(string tenantId, string collection, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }

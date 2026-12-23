@@ -26,6 +26,8 @@
     <!-- RunSignalCardTests: a tool's progress from a real MCP server, and citations a text model cannot script. -->
     <Compile Include="../Shared/Infrastructure/ProgressMcpServer.cs" LinkBase="Shared" />
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
+    <!-- KnowledgeTests and the knowledge screenshot: a VectorData store in memory. -->
+    <Compile Include="../Shared/VectorStore/*.cs" LinkBase="Shared/VectorStore" />
   </ItemGroup>
 
   <!--

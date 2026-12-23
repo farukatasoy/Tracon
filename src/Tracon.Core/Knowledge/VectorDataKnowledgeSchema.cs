@@ -14,8 +14,9 @@ namespace Tracon;
 /// The collection is persisted data: a changed field name, type or key derivation orphans what a host already wrote.
 /// </para>
 /// <para>
-/// Every filter names the tenant and the knowledge collection, and uses only <c>==</c> and <c>&amp;&amp;</c>, the part of an
-/// expression every connector translates.
+/// Every filter names the tenant, and every filter but <see cref="TenantHeads"/> (which lists the collections) names the
+/// knowledge collection too. They use only <c>==</c> and <c>&amp;&amp;</c>, the part of an expression every connector
+/// translates.
 /// </para>
 /// </remarks>
 internal static class VectorDataKnowledgeSchema
@@ -108,6 +109,12 @@ internal static class VectorDataKnowledgeSchema
         => record => (string?)record[TenantField] == tenantId
             && (string?)record[CollectionField] == collection
             && (int)record[HeadField]! == 1;
+
+    /// <summary>The head chunk of every source of one tenant, in every knowledge collection.</summary>
+    /// <param name="tenantId">The canonical tenant.</param>
+    /// <returns>The filter.</returns>
+    public static Expression<Func<Dictionary<string, object?>, bool>> TenantHeads(string tenantId)
+        => record => (string?)record[TenantField] == tenantId && (int)record[HeadField]! == 1;
 
     /// <summary>
     /// The key of a chunk: the first 16 bytes of the SHA-256 of the tenant, the collection, the source and the chunk

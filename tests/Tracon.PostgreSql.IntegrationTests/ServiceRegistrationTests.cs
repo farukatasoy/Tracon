@@ -191,6 +191,11 @@ public sealed class ServiceRegistrationTests(PostgresFixture fixture)
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(
+            string tenantId,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public ValueTask<IReadOnlyList<string>> ListSourcesAsync(
             string tenantId,
             string collection,

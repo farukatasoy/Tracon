@@ -6,8 +6,8 @@ namespace Tracon.Testing.Contracts.Knowledge;
 
 /// <summary>
 /// Behavior tests for the <see cref="IVectorSearchStore"/> contract: ranking by cosine distance, rewriting and
-/// deleting a source, the tenant and collection boundary, and, for a store that declares
-/// <see cref="IVectorSearchStore.SupportsKeywordSearch"/>, the hybrid search.
+/// deleting a source, listing sources and collections, the tenant and collection boundary, and, for a store that
+/// declares <see cref="IVectorSearchStore.SupportsKeywordSearch"/>, the hybrid search.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,8 +17,9 @@ namespace Tracon.Testing.Contracts.Knowledge;
 /// </para>
 /// <para>
 /// Every test writes into a collection of its own, so one physical store may serve all of them; the store must hold
-/// nothing in that collection when it is handed over, which a fresh name guarantees. The keyword scenarios are skipped
-/// for a store without keyword search.
+/// nothing in that collection when it is handed over, which a fresh name guarantees. A scenario that lists collections
+/// reads only the names that start with its own. The keyword scenarios are skipped for a store without keyword
+/// search.
 /// </para>
 /// <para>
 /// A vector search store is told the tenant on every call, so there is no ambient tenant to switch: this contract
@@ -141,6 +142,11 @@ public abstract class VectorSearchStoreContract : StoreCancellationContract<IVec
             () => Store.UpsertAsync(tenant, collection, source, [Chunk(0, "a", [1f, 0f, 0f])], Token).AsTask());
         await Should.ThrowAsync<ArgumentException>(
             () => Store.DeleteSourceAsync(tenant, collection, source, Token).AsTask());
+
+        if (string.IsNullOrWhiteSpace(tenant))
+        {
+            await Should.ThrowAsync<ArgumentException>(() => Store.ListCollectionsAsync(tenant, Token).AsTask());
+        }
 
         if (source.Length > 0)
         {
@@ -313,6 +319,78 @@ public abstract class VectorSearchStoreContract : StoreCancellationContract<IVec
         (await SearchAsync()).ShouldBeEmpty();
         (await ListAsync(TenantA)).ShouldBeEmpty();
         (await Store.DeleteSourceAsync(TenantA, _collection, "doc", Token)).ShouldBe(0);
+        (await ListCollectionsAsync(TenantA)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_collections_of_a_tenant_are_listed_in_ordinal_order_with_their_source_counts()
+    {
+        // Ordinal order puts every upper case name before every lower case one; a database collation does not.
+        await UpsertIntoAsync(_collection + "-b", TenantA, "one", "two");
+        await UpsertIntoAsync(_collection + "-a", TenantA, "one");
+        await UpsertIntoAsync(_collection + "-Z", TenantA, "one", "two", "three");
+
+        (await ListCollectionsAsync(TenantA)).ShouldBe(
+            [(_collection + "-Z", 3), (_collection + "-a", 1), (_collection + "-b", 2)]);
+    }
+
+    [Fact]
+    public async Task A_source_of_many_chunks_is_counted_once()
+    {
+        // More sources than a page holds, each of several chunks, and one source of many chunks.
+        foreach (var index in Enumerable.Range(0, 205))
+        {
+            await Store.UpsertAsync(
+                TenantA, _collection, "source-" + index.ToString("000", CultureInfo.InvariantCulture),
+                [Chunk(0, "a", [1f, 0f, 0f]), Chunk(1, "b", [0f, 1f, 0f])],
+                Token);
+        }
+
+        await Store.UpsertAsync(
+            TenantA, _collection, "large",
+            Enumerable.Range(0, 300).Select(static index => Chunk(index, $"chunk {index}", [1f, 0.001f * index, 0f])).ToArray(),
+            Token);
+
+        (await ListCollectionsAsync(TenantA)).ShouldBe([(_collection, 206)]);
+    }
+
+    [Fact]
+    public async Task A_collection_whose_last_source_is_gone_is_no_longer_listed()
+    {
+        await UpsertIntoAsync(_collection + "-deleted", TenantA, "one", "two");
+        await UpsertIntoAsync(_collection + "-emptied", TenantA, "one");
+
+        await Store.DeleteSourceAsync(TenantA, _collection + "-deleted", "one", Token);
+        (await ListCollectionsAsync(TenantA)).ShouldBe(
+            [(_collection + "-deleted", 1), (_collection + "-emptied", 1)]);
+
+        await Store.DeleteSourceAsync(TenantA, _collection + "-deleted", "two", Token);
+        await Store.UpsertAsync(TenantA, _collection + "-emptied", "one", [], Token);
+        (await ListCollectionsAsync(TenantA)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_tenant_does_not_see_the_collections()
+    {
+        await UpsertIntoAsync(_collection, TenantA, "one", "two");
+        await UpsertIntoAsync(_collection + "-private", TenantA, "one");
+
+        (await ListCollectionsAsync(TenantB)).ShouldBeEmpty();
+
+        // The same collection name in another tenant is another collection, counted apart.
+        await UpsertIntoAsync(_collection, TenantB, "three");
+        (await ListCollectionsAsync(TenantB)).ShouldBe([(_collection, 1)]);
+        (await ListCollectionsAsync(TenantA)).ShouldBe([(_collection, 2), (_collection + "-private", 1)]);
+    }
+
+    [Fact]
+    public async Task Collections_of_tenant_identifiers_that_differ_only_in_case_are_listed_together()
+    {
+        await UpsertIntoAsync(_collection + "-first", "Tenant-A", "one");
+        await UpsertIntoAsync(_collection + "-second", "tenant-a", "one");
+        await UpsertIntoAsync(_collection + "-first", "TENANT-A", "two");
+
+        (await ListCollectionsAsync("tenant-A")).ShouldBe([(_collection + "-first", 2), (_collection + "-second", 1)]);
     }
 
     [Fact]
@@ -403,6 +481,8 @@ public abstract class VectorSearchStoreContract : StoreCancellationContract<IVec
             () => Store.DeleteSourceAsync(TenantA, _collection, "doc", cancellation.Token).AsTask());
         await Should.ThrowAsync<OperationCanceledException>(
             () => Store.ListSourcesAsync(TenantA, _collection, cancellation.Token).AsTask());
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => Store.ListCollectionsAsync(TenantA, cancellation.Token).AsTask());
 
         (await SearchAsync()).ShouldHaveSingleItem().Content.ShouldBe("kept");
     }
@@ -530,6 +610,21 @@ public abstract class VectorSearchStoreContract : StoreCancellationContract<IVec
 
     private Task<IReadOnlyList<string>> ListAsync(string tenant)
         => Store.ListSourcesAsync(tenant, _collection, Token).AsTask();
+
+    private async Task UpsertIntoAsync(string collection, string tenant, params string[] sources)
+    {
+        foreach (var source in sources)
+        {
+            await Store.UpsertAsync(
+                tenant, collection, source, [Chunk(0, "a", [1f, 0f, 0f]), Chunk(1, "b", [0f, 1f, 0f])], Token);
+        }
+    }
+
+    /// <summary>The collections of this test that the tenant has, as name and source count, in the store's order.</summary>
+    private async Task<List<(string Name, int SourceCount)>> ListCollectionsAsync(string tenant)
+        => [.. (await Store.ListCollectionsAsync(tenant, Token))
+            .Where(collection => collection.Name.StartsWith(_collection, StringComparison.Ordinal))
+            .Select(static collection => (collection.Name, collection.SourceCount))];
 
     private VectorSearchRequest Request(
         string tenant = TenantA,

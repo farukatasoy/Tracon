@@ -1570,6 +1570,7 @@ Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_cancelled_call_le
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_chunk_comes_back_as_it_was_written() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_chunk_of_the_wrong_length_is_refused_and_nothing_is_written() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_collection_nobody_wrote_is_empty() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_collection_whose_last_source_is_gone_is_no_longer_listed() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_keyword_search_does_not_cross_the_tenant_or_the_collection() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_keyword_search_finds_a_chunk_the_vector_ranking_leaves_out() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_maximum_distance_with_a_keyword_search_limits_the_vector_ranking_or_is_refused() -> System.Threading.Tasks.Task!
@@ -1577,17 +1578,21 @@ Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_query_without_a_w
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_rewrite_with_fewer_chunks_leaves_none_of_the_old_ones() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_rewrite_with_no_chunk_removes_the_source() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_rewritten_source_keeps_only_the_new_chunks() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_source_of_many_chunks_is_counted_once() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_source_whose_chunk_indices_start_above_zero_is_listed() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_source_with_many_chunks_is_listed_once_and_deleted_whole() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_top_below_one_is_refused(int top) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Another_collection_of_the_same_tenant_is_not_read() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Another_tenant_does_not_see_the_collections() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Another_tenant_sees_nothing_in_a_collection_of_the_same_name() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Characters_of_a_search_syntax_are_read_as_text(string! queryText) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Collections_of_tenant_identifiers_that_differ_only_in_case_are_listed_together() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Deleting_a_source_removes_that_source_only() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Keyword_search_results_are_ordered_by_score_then_distance() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.MaxDistance_leaves_out_farther_chunks() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Results_are_ordered_by_ascending_cosine_distance() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Tenant_identifiers_that_differ_only_in_case_name_one_tenant() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.The_collections_of_a_tenant_are_listed_in_ordinal_order_with_their_source_counts() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.The_distance_does_not_depend_on_the_length_of_the_vectors() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.The_sources_of_a_collection_are_listed_once_each_in_order() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.The_store_expects_the_dimensions_it_was_created_with() -> void

@@ -1277,6 +1277,14 @@ Tracon.JobLease.JobId.init -> void
 Tracon.JobLease.JobLease() -> void
 Tracon.JobLease.Owner.get -> string!
 Tracon.JobLease.Owner.init -> void
+Tracon.KnowledgeCollectionSummary
+Tracon.KnowledgeCollectionSummary.<Clone>$() -> Tracon.KnowledgeCollectionSummary!
+Tracon.KnowledgeCollectionSummary.Equals(Tracon.KnowledgeCollectionSummary? other) -> bool
+Tracon.KnowledgeCollectionSummary.KnowledgeCollectionSummary() -> void
+Tracon.KnowledgeCollectionSummary.Name.get -> string!
+Tracon.KnowledgeCollectionSummary.Name.init -> void
+Tracon.KnowledgeCollectionSummary.SourceCount.get -> int
+Tracon.KnowledgeCollectionSummary.SourceCount.init -> void
 Tracon.LatestRunQuery
 Tracon.LatestRunQuery.<Clone>$() -> Tracon.LatestRunQuery!
 Tracon.LatestRunQuery.AgentName.get -> string?
@@ -1307,6 +1315,9 @@ override Tracon.EvalCaseTurn.ToString() -> string!
 override Tracon.EvalTurnResult.Equals(object? obj) -> bool
 override Tracon.EvalTurnResult.GetHashCode() -> int
 override Tracon.EvalTurnResult.ToString() -> string!
+override Tracon.KnowledgeCollectionSummary.Equals(object? obj) -> bool
+override Tracon.KnowledgeCollectionSummary.GetHashCode() -> int
+override Tracon.KnowledgeCollectionSummary.ToString() -> string!
 override Tracon.LatestRunQuery.Equals(object? obj) -> bool
 override Tracon.LatestRunQuery.GetHashCode() -> int
 override Tracon.LatestRunQuery.ToString() -> string!
@@ -1314,6 +1325,8 @@ static Tracon.EvalCaseTurn.operator !=(Tracon.EvalCaseTurn? left, Tracon.EvalCas
 static Tracon.EvalCaseTurn.operator ==(Tracon.EvalCaseTurn? left, Tracon.EvalCaseTurn? right) -> bool
 static Tracon.EvalTurnResult.operator !=(Tracon.EvalTurnResult? left, Tracon.EvalTurnResult? right) -> bool
 static Tracon.EvalTurnResult.operator ==(Tracon.EvalTurnResult? left, Tracon.EvalTurnResult? right) -> bool
+static Tracon.KnowledgeCollectionSummary.operator !=(Tracon.KnowledgeCollectionSummary? left, Tracon.KnowledgeCollectionSummary? right) -> bool
+static Tracon.KnowledgeCollectionSummary.operator ==(Tracon.KnowledgeCollectionSummary? left, Tracon.KnowledgeCollectionSummary? right) -> bool
 static Tracon.LatestRunQuery.operator !=(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 static Tracon.LatestRunQuery.operator ==(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 Tracon.MediaGuardContext
@@ -1567,6 +1580,7 @@ Tracon.ITraceStore.WriteSpansAsync(Tracon.TraceSpanBatch! batch, System.Threadin
 Tracon.IVectorSearchStore
 Tracon.IVectorSearchStore.DeleteSourceAsync(string! tenantId, string! collection, string! sourceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Tracon.IVectorSearchStore.Dimensions.get -> int
+Tracon.IVectorSearchStore.ListCollectionsAsync(string! tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.KnowledgeCollectionSummary!>!>
 Tracon.IVectorSearchStore.ListSourcesAsync(string! tenantId, string! collection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 Tracon.IVectorSearchStore.SearchAsync(Tracon.VectorSearchRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.VectorSearchHit!>!>
 Tracon.IVectorSearchStore.SupportsKeywordSearch.get -> bool

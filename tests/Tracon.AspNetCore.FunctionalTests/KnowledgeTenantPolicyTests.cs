@@ -324,6 +324,9 @@ public sealed class KnowledgeTenantPolicyTests
         public ValueTask<int> DeleteSourceAsync(string tenantId, string collection, string sourceId, CancellationToken cancellationToken = default)
             => new(0);
 
+        public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(string tenantId, CancellationToken cancellationToken = default)
+            => new([]);
+
         public ValueTask<IReadOnlyList<string>> ListSourcesAsync(string tenantId, string collection, CancellationToken cancellationToken = default)
             => new([]);
     }

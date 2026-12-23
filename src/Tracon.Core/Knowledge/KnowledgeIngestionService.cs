@@ -205,6 +205,17 @@ internal sealed partial class KnowledgeIngestionService
         return _store!.DeleteSourceAsync(_tenantContext.TenantId, collection, sourceId, cancellationToken);
     }
 
+    /// <summary>Lists the current tenant's collections and their source counts.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The collections, ordered by name.</returns>
+    /// <exception cref="TraconException"><see cref="IsSupported"/> is <see langword="false"/>.</exception>
+    public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(CancellationToken cancellationToken = default)
+    {
+        RequireSupported();
+
+        return _store!.ListCollectionsAsync(_tenantContext.TenantId, cancellationToken);
+    }
+
     /// <summary>Lists all sources in a collection.</summary>
     /// <param name="collection">The collection name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
