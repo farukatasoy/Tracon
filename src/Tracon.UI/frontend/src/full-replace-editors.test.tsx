@@ -13,6 +13,7 @@ import type {
   QuotaSaveRequest,
   RetentionPolicySaveRequest,
   TenantEgressPolicyRequest,
+  TenantRequest,
   TenantToolPolicyRequest,
   WebhookSaveRequest,
   WorkflowSaveRequest,
@@ -32,6 +33,7 @@ import { McpScreen } from './screens/mcp';
 import { SkillEditorScreen } from './screens/skills/skill-editor';
 import { TriggerEditorScreen } from './screens/triggers';
 import { WorkflowEditorScreen } from './screens/workflow-editor';
+import { TenantsScreen } from './screens/tenants';
 
 /*
   Gate for the full-replace class (and the
@@ -778,6 +780,19 @@ const ROUND_TRIPS: RoundTrip[] = [
       await clickWhenEnabled(user, screen.getByRole('button', { name: 'Save policy' }));
     },
     expected: { maxAgeDays: 30, maxRows: 100000, archive: true, enabled: false },
+  }),
+  roundTrip<TenantRequest>({
+    source: 'screens/tenants.tsx',
+    path: '/api/tenants/{slug}',
+    title: 'renamed tenant record',
+    routes: [fixture('GET', 'api/tenants', [{ id: '01a12790-0000-7000-8000-00000000000b', slug: 'acme', displayName: ' Acme Corp ', createdAt: stamp }])],
+    render: () => <TenantsScreen meta={testMeta} />,
+    save: async (user) => {
+      await user.click(await screen.findByTestId('tenant-rename-acme'));
+      await clickWhenEnabled(user, screen.getByTestId('tenant-rename-save'));
+    },
+    // The name goes back as stored, spaces included: the save is a replace of the whole record.
+    expected: { displayName: ' Acme Corp ' },
   }),
   roundTrip<TenantEgressPolicyRequest>({
     source: 'components/tenant-provider-panel.tsx',

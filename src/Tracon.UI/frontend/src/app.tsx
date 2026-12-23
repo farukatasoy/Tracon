@@ -36,6 +36,8 @@ import { ApprovalsScreen } from './screens/approvals';
 import { SettingsScreen } from './screens/settings';
 import { AuditScreen } from './screens/audit';
 import { DiagnosticsScreen } from './screens/diagnostics';
+import { PrivacyScreen } from './screens/privacy';
+import { TenantsScreen } from './screens/tenants';
 import type { TraconMetaResponse as Meta } from '@tracon/client';
 
 /**
@@ -114,6 +116,9 @@ export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = fa
   { pattern: 'approvals', render: () => <ApprovalsScreen meta={meta} /> },
   // The audit trail is only read, so a read-only view of another tenant keeps the operator's roles for it.
   { pattern: 'audit', render: () => <AuditScreen meta={readingMeta} /> },
+  // Export is a read, and tenant records name their tenant in the route: both keep the operator's own roles.
+  { pattern: 'privacy', render: () => <PrivacyScreen meta={readingMeta} /> },
+  { pattern: 'tenants', render: () => <TenantsScreen meta={readingMeta} /> },
   { pattern: 'diagnostics', render: () => <DiagnosticsScreen meta={meta} /> },
   { pattern: 'settings', render: () => <SettingsScreen meta={meta} /> },
 ];

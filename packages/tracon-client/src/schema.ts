@@ -9085,6 +9085,8 @@ export interface components {
             voiceSubProtocol: string;
             /** @description The prefix of the voice sub-protocol that carries the bearer token. */
             voiceTokenSubProtocolPrefix: string;
+            /** @description The response header of a data subject export that counts the sessions whose conversation could not be read. */
+            unresolvedConversationsHeader: string;
         };
         /** @description Reports which role levels the current request's caller satisfies. */
         TraconRoleMeta: {
@@ -9094,6 +9096,12 @@ export interface components {
             canOperate: boolean;
             /** @description Whether the caller may write agent definitions, add MCP servers, and manage tenants and audit trails. */
             canAdminister: boolean;
+            /**
+             * @description Whether the caller passes the gate of the installation-wide tenant routes (`/api/tenants`): the Admin
+             *     level and platform authority (an API key with `PlatformAdmin`, the static token, or the
+             *     `Tracon.PlatformAdmin` policy while tenants are separated).
+             */
+            canAdministerPlatform: boolean;
         };
         /** @description Reports which storage implementations are active. */
         TraconStorageMeta: {

@@ -15,7 +15,7 @@ export const testMeta: TraconMetaResponse = {
     jobStore: 'Test',
     jobWorkerEnabled: true,
   },
-  roles: { canRead: true, canOperate: true, canAdminister: true },
+  roles: { canRead: true, canOperate: true, canAdminister: true, canAdministerPlatform: true },
 };
 
 /**
@@ -113,6 +113,7 @@ const DEFAULT_COLLECTION_ROUTES = [
   'api/approvals/pending',
   'api/approvals/rules',
   'api/audit',
+  'api/tenants',
   'api/tenants/:tenantId/providers',
   'api/voice/voices',
   'api/voice/providers',

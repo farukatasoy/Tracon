@@ -213,6 +213,8 @@ public sealed class LayoutTests(BrowserFixture browsers)
             ("experiments", "Experiments"),
             ("mcp", "MCP and approvals"),
             ("audit", "Audit"),
+            ("privacy", "Privacy"),
+            ("tenants", "Tenants"),
             // Diagnostics has no list of its own: it reports this installation's
             // own state, which the in-memory host always populates.
             ("diagnostics", "Diagnostics"),

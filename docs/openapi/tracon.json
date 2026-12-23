@@ -21903,7 +21903,8 @@
         "required": [
           "targetTenantHeader",
           "voiceSubProtocol",
-          "voiceTokenSubProtocolPrefix"
+          "voiceTokenSubProtocolPrefix",
+          "unresolvedConversationsHeader"
         ],
         "type": "object",
         "properties": {
@@ -21918,6 +21919,10 @@
           "voiceTokenSubProtocolPrefix": {
             "type": "string",
             "description": "The prefix of the voice sub-protocol that carries the bearer token."
+          },
+          "unresolvedConversationsHeader": {
+            "type": "string",
+            "description": "The response header of a data subject export that counts the sessions whose conversation could not be read."
           }
         },
         "description": "Reports the header and WebSocket sub-protocol names this installation uses."
@@ -21926,7 +21931,8 @@
         "required": [
           "canRead",
           "canOperate",
-          "canAdminister"
+          "canAdminister",
+          "canAdministerPlatform"
         ],
         "type": "object",
         "properties": {
@@ -21941,6 +21947,10 @@
           "canAdminister": {
             "type": "boolean",
             "description": "Whether the caller may write agent definitions, add MCP servers, and manage tenants and audit trails."
+          },
+          "canAdministerPlatform": {
+            "type": "boolean",
+            "description": "Whether the caller passes the gate of the installation-wide tenant routes (\u0060/api/tenants\u0060): the Admin\nlevel and platform authority (an API key with \u0060PlatformAdmin\u0060, the static token, or the\n\u0060Tracon.PlatformAdmin\u0060 policy while tenants are separated)."
           }
         },
         "description": "Reports which role levels the current request\u0027s caller satisfies."

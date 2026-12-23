@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The console exports and erases a data subject's content and manages tenant records.** An administrator gets a **Privacy** screen: it previews the row counts per table, then erases after the id is typed again, asks separately before erasing over a run in progress, and saves the answer and the export as JSON. A platform administrator gets a **Tenants** screen that adds, renames and removes the display-name records of `/api/tenants`, and links each to the tenant panel in Settings. `GET /api/meta` reports `roles.canAdministerPlatform` (the Admin level and platform authority, by the rule the tenant routes apply) and `protocol.unresolvedConversationsHeader` (the export count header under a renamed identity). The discovery answer also no longer reports the version, the stores or the protocol names to a request that presents an unknown or revoked key beside an authorization policy, which the other endpoints refuse with `401`.
+  What to do:
+  - Nothing. Export and erasure still need SQL storage and a registered `IDataSubjectResolver`.
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

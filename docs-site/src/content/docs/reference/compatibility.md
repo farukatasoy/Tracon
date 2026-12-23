@@ -407,7 +407,8 @@ form. This matrix shows where a change can originate.
 | Remote MCP server record | Manage | Manage | May seed or configure | Stored records refer to secret configuration keys, never secret values |
 | Agent exposure as MCP or A2A | No | No | Explicit allowlist in `UseMcpServer()` or `UseA2A()` | External exposure is a deployment decision |
 | Quota, API key, webhook, and retention policy | Settings panels | Manage | Supply defaults and secrets | Stored secrets are always references to configuration keys |
-| Tenant | Show current tenant | Register and manage | Select resolver with `UseTenancy()` | There is no tenant-management screen |
+| Tenant | Records on the Tenants screen, with platform authority | Register and manage | Select resolver with `UseTenancy()` | A record is a display name; it creates no tenant |
+| Data subject export and erasure | Privacy screen | Export, preview and erase | Register an `IDataSubjectResolver` | Needs SQL storage; the audit trail is kept |
 | Authorization policy and role binding | Reflect effective access | No | ASP.NET Core configuration | Tracon stores no users or role assignments |
 | Diagnostics endpoint | Use when present | Read when present | Enable in `MapTracon()` options | Off by default |
 | Theme and language | Change locally | N/A | N/A | Browser preference; server messages stay English |

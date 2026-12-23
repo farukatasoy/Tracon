@@ -19,6 +19,8 @@
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
     <!-- The playground form for a tool's request for input needs a real MCP server to ask it. -->
     <ProjectReference Include="../../src/Tracon.Mcp/Tracon.Mcp.csproj" />
+    <!-- PrivacyTests: erasure reaches SQL storage only. -->
+    <ProjectReference Include="../../src/Tracon.Sqlite/Tracon.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +28,7 @@
     <!-- RunSignalCardTests: a tool's progress from a real MCP server, and citations a text model cannot script. -->
     <Compile Include="../Shared/Infrastructure/ProgressMcpServer.cs" LinkBase="Shared" />
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
+    <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/TempSqliteDatabase.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <!--

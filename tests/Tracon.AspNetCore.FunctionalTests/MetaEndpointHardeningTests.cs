@@ -400,7 +400,7 @@ public sealed class MetaEndpointHardeningTests
         var options = new TraconEndpointOptions { AllowRemoteAccess = true };
         var identity = new MetaCallerIdentity(options, TraconRolePolicies.Resolve(services, options));
 
-        await Should.ThrowAsync<OperationCanceledException>(async () => await identity.IsKnownAsync(httpContext));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await identity.IdentifyAsync(httpContext));
     }
 
     private static void ShouldBeFull(JsonElement json)

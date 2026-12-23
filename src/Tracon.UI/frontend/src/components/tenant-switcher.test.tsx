@@ -219,6 +219,7 @@ describe('TenantSwitcher', () => {
       targetTenantHeader: 'X-Acme-Target-Tenant',
       voiceSubProtocol: 'acme.voice.v1',
       voiceTokenSubProtocolPrefix: 'acme.token.',
+      unresolvedConversationsHeader: 'X-Acme-Unresolved-Conversations',
     };
     restore = installApiMock([
       current('ReadWrite'),
@@ -264,7 +265,13 @@ describe('TenantSwitcher', () => {
 
 describe('effectiveMeta', () => {
   it('takes the write roles away only for a read-only target', () => {
-    expect(effectiveMeta(testMeta, true).roles).toEqual({ canRead: true, canOperate: false, canAdminister: false });
+    // Platform authority stays: the routes it opens name their tenant and go as the operator's own tenant.
+    expect(effectiveMeta(testMeta, true).roles).toEqual({
+      canRead: true,
+      canOperate: false,
+      canAdminister: false,
+      canAdministerPlatform: true,
+    });
     expect(effectiveMeta(testMeta, false)).toBe(testMeta);
   });
 });

@@ -624,6 +624,8 @@ builder.Services.AddSingleton<IDataSubjectResolver, MyResolver>();
 Without a resolver registered, both endpoints return `409` — never a silent empty
 result that could be misread as "already erased".
 
+The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL storage.
+
 ```bash
 curl 'http://localhost:5081/tracon/api/data-subjects/user-42/export'
 curl -X DELETE 'http://localhost:5081/tracon/api/data-subjects/user-42'

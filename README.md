@@ -51,8 +51,8 @@ where you create an agent that calls it. To define the agent in code instead, fo
 ### The console
 
 Dashboard, Agents, Skills, Playground, Sessions, Runs, Workflows, Jobs, Evals,
-Experiments, Approvals, Tools, Models, MCP, Triggers, Audit, Diagnostics, Settings —
-**31 screens across 37 routes**, lists and editors included.
+Experiments, Approvals, Tools, Models, MCP, Triggers, Audit, Privacy, Tenants, Diagnostics,
+Settings — **33 screens across 39 routes**, lists and editors included.
 
 Written in React 19 and TypeScript, built with Vite, and embedded in the assembly
 **Brotli-compressed** — no JavaScript dependency reaches the consuming project and no
@@ -191,7 +191,7 @@ for production use."* Tracon does not replace DevUI — it continues where DevUI
 | `Tracon.Mcp` | Tool discovery from remote MCP servers — HTTP only, approval default |
 | `Tracon.Workflows` | Workflow execution — five patterns, checkpoints, resume, HITL |
 | `Tracon.AspNetCore` | HTTP layer — management API, OpenAI-compatible endpoints, multi-tenancy |
-| `Tracon.UI` | Embedded React console — 31 screens, 37 routes, zero JS dependencies |
+| `Tracon.UI` | Embedded React console — 33 screens, 39 routes, zero JS dependencies |
 | `Tracon.AGUI` | The AG-UI endpoint — a front end that speaks the AG-UI protocol (CopilotKit and others) runs your agents, with client-side tools and tool approvals as interrupts. Takes the AG-UI SDK (MIT); **not in the meta package** |
 | `Tracon.Templates` | The `dotnet new tracon-api` template — not in the meta package |
 | `Tracon.Testing` | `FakeModelProvider`, `TraconTestHost`, `RunAssertions`; framework neutral, not in the meta package |

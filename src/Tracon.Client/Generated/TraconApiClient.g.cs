@@ -31808,6 +31808,12 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("voiceTokenSubProtocolPrefix")]
         public string VoiceTokenSubProtocolPrefix { get; set; } = default!;
 
+        /// <summary>
+        /// The response header of a data subject export that counts the sessions whose conversation could not be read.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("unresolvedConversationsHeader")]
+        public string UnresolvedConversationsHeader { get; set; } = default!;
+
     }
 
     /// <summary>
@@ -31834,6 +31840,14 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("canAdminister")]
         public bool CanAdminister { get; set; } = default!;
+
+        /// <summary>
+        /// Whether the caller passes the gate of the installation-wide tenant routes (`/api/tenants`): the Admin
+        /// <br/>level and platform authority (an API key with `PlatformAdmin`, the static token, or the
+        /// <br/>`Tracon.PlatformAdmin` policy while tenants are separated).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("canAdministerPlatform")]
+        public bool CanAdministerPlatform { get; set; } = default!;
 
     }
 
