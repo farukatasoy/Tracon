@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installApiMock, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { fireEvent, renderScreen, screen, waitFor } from '../test/render';
 import { RunsScreen } from './runs';
 
 const listQueries: URLSearchParams[] = [];
@@ -28,6 +28,7 @@ describe('RunsScreen filters', () => {
   afterEach(() => {
     restoreFetch();
     listQueries.length = 0;
+    vi.unstubAllEnvs();
   });
 
   it('reads the filters of the address and sends them to the list', async () => {
@@ -73,6 +74,28 @@ describe('RunsScreen filters', () => {
     await waitFor(() => expect(window.location.search).toBe('?sessionId=conv_1'));
     expect(lastListQuery().get('errorClass')).toBeNull();
     expect(lastListQuery().get('sessionId')).toBe('conv_1');
+  });
+
+  it('writes the local time of a date filter into the address as the UTC instant it names', async () => {
+    // A fixed zone ahead of UTC, so the conversion shows on a machine that runs on UTC too.
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    expect(new Date('2026-12-20T10:00:00Z').getTimezoneOffset()).toBe(-330);
+    window.history.replaceState(null, '', '/runs');
+    restoreFetch = installApiMock([runsRoute]);
+    renderScreen(<RunsScreen />);
+    await screen.findByText('judge');
+
+    fireEvent.change(screen.getByLabelText('Started after'), { target: { value: '2026-12-20T15:30' } });
+    fireEvent.change(screen.getByLabelText('Started before'), { target: { value: '2026-12-21T02:00' } });
+
+    await waitFor(() => expect(lastListQuery().get('startedBefore')).toBe('2026-12-20T20:30:00.000Z'));
+    expect(lastListQuery().get('startedAfter')).toBe('2026-12-20T10:00:00.000Z');
+    const address = new URLSearchParams(window.location.search);
+    expect(address.get('startedAfter')).toBe('2026-12-20T10:00:00.000Z');
+    expect(address.get('startedBefore')).toBe('2026-12-20T20:30:00.000Z');
+    // The control shows the local time again, not the UTC one it wrote.
+    expect((screen.getByLabelText('Started after') as HTMLInputElement).value).toBe('2026-12-20T15:30');
+    expect((screen.getByLabelText('Started before') as HTMLInputElement).value).toBe('2026-12-21T02:00');
   });
 
   it('shows the filter of the address it moves back to', async () => {

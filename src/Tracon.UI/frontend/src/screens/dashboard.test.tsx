@@ -1,13 +1,21 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { renderScreen, screen, waitFor, within } from '../test/render';
 import { DashboardScreen } from './dashboard';
 
 const HOUR = 3_600_000;
 
-/** A statistics answer; `byAgent` and `byErrorClass` say which window it was counted over. */
-function statistics(agentName: string, errorClass: string, awaitingInputRuns: number) {
+/** A statistics answer; the agent, model, error class and token counts say which window it was counted over. */
+function statistics(
+  agentName: string,
+  errorClass: string,
+  awaitingInputRuns: number,
+  inputTokens = 10,
+  outputTokens = 5,
+) {
+  const totalTokens = inputTokens + outputTokens;
+
   return {
     totalRuns: 3,
     completedRuns: 2,
@@ -15,9 +23,9 @@ function statistics(agentName: string, errorClass: string, awaitingInputRuns: nu
     canceledRuns: 0,
     runningRuns: 0,
     awaitingInputRuns,
-    inputTokens: 10,
-    outputTokens: 5,
-    totalTokens: 15,
+    inputTokens,
+    outputTokens,
+    totalTokens,
     cachedInputTokens: 0,
     cacheWriteInputTokens: 0,
     cacheWriteLongInputTokens: 0,
@@ -27,8 +35,8 @@ function statistics(agentName: string, errorClass: string, awaitingInputRuns: nu
     currencyCount: 0,
     runsWithUnknownPricing: 0,
     scoredRuns: 0,
-    byAgent: [{ agentName, totalRuns: 3, failedRuns: 1, totalTokens: 15 }],
-    byModel: [{ modelId: `${agentName}-model`, totalRuns: 3, inputTokens: 10, outputTokens: 5, totalTokens: 15 }],
+    byAgent: [{ agentName, totalRuns: 3, failedRuns: 1, totalTokens }],
+    byModel: [{ modelId: `${agentName}-model`, totalRuns: 3, inputTokens, outputTokens, totalTokens }],
     byVersion: [],
     byUser: [],
     byLabel: [],
@@ -60,9 +68,25 @@ const statsRoute: FixtureRoute = {
     startedAfters.push(startedAfter);
     const age = Date.now() - new Date(startedAfter).getTime();
 
-    return age < 2 * HOUR ? statistics('hour-agent', 'RateLimited', 0) : statistics('week-agent', 'ProviderError', 0);
+    return age < 2 * HOUR
+      ? statistics('hour-agent', 'RateLimited', 0, 110, 11)
+      : statistics('week-agent', 'ProviderError', 0, 700, 77);
   },
 };
+
+/** The ranged answers, with the unranged query of the alert strip answered by `unranged`. */
+function statsRouteWithAlerts(unranged: () => unknown): FixtureRoute {
+  return {
+    method: 'GET',
+    pattern: 'api/stats',
+    handler: (_params, url) =>
+      url.searchParams.get('startedAfter') === null ? unranged() : statistics('ranged-agent', 'ProviderError', 0),
+  };
+}
+
+function panel(title: string): HTMLElement {
+  return screen.getByRole('heading', { name: title }).closest('section') as HTMLElement;
+}
 
 const otherRoutes: FixtureRoute[] = [
   fixture('GET', 'api/evaluation/online', { sampleCount: 0 }),
@@ -84,11 +108,19 @@ describe('DashboardScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: '7d' }));
     expect(await screen.findByText('week-agent')).toBeTruthy();
     expect(await screen.findByRole('link', { name: 'Provider error' })).toBeTruthy();
+    expect(within(panel('Model breakdown')).getByText('week-agent-model')).toBeTruthy();
+    expect(within(panel('Model breakdown')).getByText('777 tok')).toBeTruthy();
+    expect(within(panel('Token breakdown')).getByText('700')).toBeTruthy();
+    expect(within(panel('Token breakdown')).getByText('77')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: '1h' }));
     expect(await screen.findByText('hour-agent')).toBeTruthy();
     expect(screen.queryByText('week-agent')).toBeNull();
     expect(await screen.findByRole('link', { name: 'Rate limited' })).toBeTruthy();
+    expect(within(panel('Model breakdown')).getByText('hour-agent-model')).toBeTruthy();
+    expect(within(panel('Model breakdown')).getByText('121 tok')).toBeTruthy();
+    expect(within(panel('Token breakdown')).getByText('110')).toBeTruthy();
+    expect(within(panel('Token breakdown')).getByText('11')).toBeTruthy();
 
     // The approval counted by the unranged query stays in the alerts, although no ranged window holds it.
     expect(await screen.findByText('1 run awaits input')).toBeTruthy();
@@ -111,21 +143,69 @@ describe('DashboardScreen', () => {
     expect(href.searchParams.get('status')).toBe('Failed');
     expect(href.searchParams.get('errorClass')).toBe('ProviderError');
     expect(href.searchParams.get('includeChildren')).toBe('true');
-    expect(startedAfters).toContain(href.searchParams.get('startedAfter'));
+    // The 7d window the number was counted over, on a whole minute.
+    const age = Date.now() - new Date(href.searchParams.get('startedAfter') ?? '').getTime();
+    expect(age).toBeGreaterThanOrEqual(7 * 24 * HOUR);
+    expect(age).toBeLessThan(7 * 24 * HOUR + 2 * 60_000);
 
     expect(screen.getByRole('link', { name: '1× · boom happened' }).getAttribute('href')).toBe('/runs/run-sample');
   });
 
-  it('shows the failure in the agent, error and feedback panels when the statistics cannot be read', async () => {
+  it('shows the failure in every panel of the statistics when they cannot be read', async () => {
     restoreFetch = installApiMock([
       { method: 'GET', pattern: 'api/stats', handler: () => ({ title: 'Statistics unavailable' }), status: 500 },
       ...otherRoutes,
     ]);
     renderScreen(<DashboardScreen meta={testMeta} />);
 
-    // Model, token, agent, error and feedback panels each say so; none of them claims an empty window.
-    await waitFor(() => expect(screen.getAllByText(/Statistics unavailable/).length).toBe(5));
+    // Model, token, agent, error, alert and feedback panels each say so; none of them claims an empty window.
+    await waitFor(() => expect(screen.getAllByText(/Statistics unavailable/).length).toBe(6));
     expect(screen.queryByText('No failed run in this window.')).toBeNull();
     expect(screen.queryByText('No agent has run in this window yet.')).toBeNull();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  it('does not say nothing needs attention while the alerts are still loading', async () => {
+    let answer: (value: unknown) => void = () => {};
+    const held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    restoreFetch = installApiMock([statsRouteWithAlerts(() => held), ...otherRoutes]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    await screen.findByText('ranged-agent');
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+
+    answer(statistics('every-agent', 'Timeout', 0));
+    expect(await screen.findByText('Nothing needs attention.')).toBeTruthy();
+  });
+
+  it('shows why the alerts cannot be read and keeps the provider alert', async () => {
+    restoreFetch = installApiMock([
+      statsRouteWithAlerts(
+        () => new Response(JSON.stringify({ title: 'Alert statistics unavailable' }), { status: 500 }),
+      ),
+      fixture('GET', 'api/models/health', [{ provider: 'down', status: 'Unhealthy' }]),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    await screen.findByText('ranged-agent');
+    expect(await within(panel('Alerts')).findByText(/Alert statistics unavailable/)).toBeTruthy();
+    expect(within(panel('Alerts')).getByText('1 provider is unreachable')).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  it('does not say nothing needs attention when the alerts cannot be read and no provider is down', async () => {
+    restoreFetch = installApiMock([
+      statsRouteWithAlerts(
+        () => new Response(JSON.stringify({ title: 'Alert statistics unavailable' }), { status: 500 }),
+      ),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await within(panel('Alerts')).findByText(/Alert statistics unavailable/)).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
   });
 });

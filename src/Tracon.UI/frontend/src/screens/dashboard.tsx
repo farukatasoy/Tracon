@@ -225,12 +225,24 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('dashboard.alerts')}>
-          <AlertsRow
-            runsWithUnknownPricing={alertStats.data?.runsWithUnknownPricing}
-            awaitingInputRuns={alertStats.data?.awaitingInputRuns}
-            unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
-            canAdminister={meta.roles.canAdminister}
-          />
+          {alertStats.isPending || health.isPending ? (
+            <Loading rows={1} />
+          ) : (
+            <>
+              {alertStats.isError && (
+                <div className="p-4">
+                  <ErrorNote error={alertStats.error} onRetry={() => void alertStats.refetch()} />
+                </div>
+              )}
+              <AlertsRow
+                runsWithUnknownPricing={alertStats.data?.runsWithUnknownPricing}
+                awaitingInputRuns={alertStats.data?.awaitingInputRuns}
+                unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
+                canAdminister={meta.roles.canAdminister}
+                canSayAllClear={alertStats.isSuccess}
+              />
+            </>
+          )}
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('feedback.title')}>
@@ -568,11 +580,14 @@ function AlertsRow({
   awaitingInputRuns,
   unhealthyProviders,
   canAdminister,
+  canSayAllClear,
 }: {
   runsWithUnknownPricing: number | undefined;
   awaitingInputRuns: number | undefined;
   unhealthyProviders: number | undefined;
   canAdminister: boolean;
+  /** `false` while the run counts are unknown: a strip with nothing to report then says nothing. */
+  canSayAllClear: boolean;
 }): ReactNode {
   const t = useT();
   const plural = usePlural();
@@ -581,6 +596,10 @@ function AlertsRow({
   const hasAwaiting = (awaitingInputRuns ?? 0) > 0;
 
   if (!hasUnpriced && !hasUnhealthy && !hasAwaiting) {
+    if (!canSayAllClear) {
+      return null;
+    }
+
     return (
       <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted">
         <StatusDot tone="success" />
