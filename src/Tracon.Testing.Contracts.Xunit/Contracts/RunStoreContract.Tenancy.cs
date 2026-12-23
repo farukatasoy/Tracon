@@ -46,6 +46,46 @@ public abstract partial class RunStoreContract
     }
 
     [Fact]
+    public async Task Error_class_filter_does_not_return_another_tenants_runs()
+    {
+        // Each tenant holds one run of the asked class and one of another, so a filter that reads the wrong tenant or
+        // no class at all answers with more than one row.
+        var owners = new Dictionary<string, Guid>(StringComparer.Ordinal);
+
+        foreach (var tenant in (string[])[TenantA, TenantB])
+        {
+            AmbientTenant.TenantId = tenant;
+
+            foreach (var errorClass in (RunErrorClass[])[RunErrorClass.ProviderError, RunErrorClass.RateLimited])
+            {
+                var runId = TraconId.NewId();
+                await Store.StartRunAsync(TestData.Run(runId));
+                await Store.CompleteRunAsync(new RunCompletion
+                {
+                    RunId = runId,
+                    Status = RunStatus.Failed,
+                    CompletedAt = DateTimeOffset.UtcNow,
+                    Error = new RunError { Type = "upstream_error", Message = "boom", Class = errorClass },
+                });
+
+                if (errorClass == RunErrorClass.ProviderError)
+                {
+                    owners.Add(tenant, runId);
+                }
+            }
+        }
+
+        foreach (var (tenant, runId) in owners)
+        {
+            AmbientTenant.TenantId = tenant;
+
+            (await Store.QueryRunsAsync(new RunQuery { ErrorClass = RunErrorClass.ProviderError }))
+                .ShouldHaveSingleItem()
+                .Id.ShouldBe(runId);
+        }
+    }
+
+    [Fact]
     public async Task Run_record_is_stamped_with_the_current_tenant()
     {
         // Moved from IsolationTests.cs: now runs across all four

@@ -2042,7 +2042,9 @@ Source: https://tracon.dev/concepts/finding-runs/
 |---|---|
 | `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. A comma does not separate values: `status=Failed,Completed` is a `400`. |
 | `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
-| `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
+| `userId`, `agentName`, `kind`, `sessionId`, `errorType` | The run's own fields. |
+| `errorClass` | The [error class](/concepts/run-errors/). `Unknown` asks for failed runs, those without a class included. |
+| `startedAfter`, `startedBefore` | Start time, both exclusive. |
 
 The same label key again adds an **alternative value**; a different key is an **extra condition** the run must also meet.
 `label=team:payments&label=team:billing&label=env:prod` is `team IN (payments, billing) AND env = prod`. A bare key among
@@ -3526,8 +3528,11 @@ Two of them are deliberately distinct — `ContentFiltered` means the *provider'
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The
 operator response differs: one is a provider setting, the other is your policy.
 
-`GET /api/stats` aggregates the classes, so a rise in one bucket is visible before
-anyone reports it.
+`GET /api/stats` aggregates the classes of the failed runs, so a rise in one bucket is
+visible before anyone reports it. `GET /api/runs?status=Failed&errorClass=ProviderError` lists
+the runs behind one number; the list also includes eval runs, which the statistics leave out.
+A failed run that carries no class counts as `Unknown`. The console's
+[dashboard](/ui/#dashboard) links each class to that list.
 
 A workflow run is classified the same way. Its `error.type` is the same stable
 identity the failing step's own run records — `loop_unsatisfied`,
@@ -30259,6 +30264,10 @@ both contracts check them:
   again after a crash finds the run its item was processing.
 - **`RunQuery.ContinuedFromRunId` filters by the continued run**, within the query's
   tenant. Recovery walks a continuation chain forward with it.
+- **`RunQuery.ErrorClass` and `RunQuery.StartedBefore` narrow the run list too.** A named class matches the runs that
+  carry it. `RunErrorClass.Unknown` matches only `Failed` runs, including the ones with no class, and
+  `GetStatisticsAsync` counts those runs as `Unknown` even when they carry no error, so the count and the list agree.
+  `StartedBefore` is exclusive, like `StartedAfter`.
 - **`RunQuery.Statuses` and `RunQuery.Labels` are lists the store honors whole.** A run matches `Statuses` when its
   status is any one of them, and an empty list or `null` is no filter. Each `RunLabelFilter` is a key, with the values it
   may have (`key IN (values)`; no values asks only for the key), and the filters are combined with AND. A key and a value
@@ -41713,9 +41722,17 @@ the server's reason and keeps the way back.
 
 <a class="ui-shot" href="/screenshots/dashboard.png"><img src="/screenshots/dashboard.png" alt="The dashboard: run counts, error rate, tokens, cost, and a runs-over-time chart" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
-Runs, errors, tokens, and cost across every agent, over a window you choose. Cost
+Runs, errors, tokens, and cost across every agent, over a window you choose: the last
+hour, 24 hours, 7 days or 30 days. The chart, the model, token and agent panels, the error
+breakdown and the feedback panel all count the runs that started in that window. The
+**alerts** are not bound to it: a run that has waited for input for days stays visible. Cost
 appears only when pricing is configured; models with no pricing are counted
 separately rather than silently written as zero.
+
+The **error breakdown** leads to the runs behind each number. An error class opens the run
+list filtered to the failed runs of that class in the same window, child runs included, and
+the sample message opens that run. Eval runs are left out of the dashboard's counts but not
+out of the list, so the list can be longer; an eval run carries a badge there.
 
 A **token breakdown** bar shows where the tokens actually went: prompt-cache hits,
 fresh input, reasoning, and plain output. The four slices are disjoint — cache hits
@@ -41858,11 +41875,12 @@ that is empty keeps Send disabled. See
 
 <a class="ui-shot" href="/screenshots/runs.png"><img src="/screenshots/runs.png" alt="The run list with status, duration, token counts, and event counts" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
-Every execution, filterable by agent, status, and kind — and, once your application
-binds `IRunAttributionContext`, by **user** and by **label** (`key:value`, or a bare
-key to match any value of it). Only root runs are shown by default — otherwise a
-single question that fanned out to four agents would fill the list with rows nobody
-started.
+Every execution, filterable by agent, status, kind, error class and start time — and, once
+your application binds `IRunAttributionContext`, by **user** and by **label** (`key:value`,
+or a bare key to match any value of it). The filters are part of the address: a reload, a
+new tab and the back button keep them, and the plain **Runs** link opens the list without
+them. Only root runs are shown by default — otherwise a single question that fanned out to
+four agents would fill the list with rows nobody started.
 
 A run's detail header names the user it belongs to and shows its labels as badges. A **step
 run** your own code opened ([Step runs](/guides/step-runs/)) is named by the host's step name, with

@@ -117,19 +117,20 @@ internal sealed partial class InMemoryRunStore
             }
 
             // Error breakdown: rows written before the error class field was
-            // added (Class == null) fall into the Unknown bucket:
-            // no retroactive backfill is done.
-            if (record.Status == RunStatus.Failed && record.Error is { } runError)
+            // added (Class == null), and failed runs that carry no error at all,
+            // fall into the Unknown bucket, as in the SQL stores: no retroactive
+            // backfill is done.
+            if (record.Status == RunStatus.Failed)
             {
-                var errorClass = runError.Class ?? RunErrorClass.Unknown;
-                var fingerprint = runError.Fingerprint ?? string.Empty;
+                var errorClass = record.Error?.Class ?? RunErrorClass.Unknown;
+                var fingerprint = record.Error?.Fingerprint ?? string.Empty;
 
                 perErrorClass.TryGetValue(errorClass, out var classTotal);
                 perErrorClass[errorClass] = classTotal + 1;
 
                 var clusterKey = (errorClass, fingerprint);
                 perErrorCluster.TryGetValue(clusterKey, out var clusterTally);
-                perErrorCluster[clusterKey] = clusterTally.Add(record, runError);
+                perErrorCluster[clusterKey] = clusterTally.Add(record, record.Error?.Message ?? string.Empty);
             }
 
             inputTokens += record.Usage?.InputTokens ?? 0;
@@ -401,13 +402,13 @@ internal sealed partial class InMemoryRunStore
         /// start time (<see cref="RunRecord.StartedAt"/>) -- the record has
         /// no separate "occurred at" timestamp specific to the error itself.
         /// </summary>
-        public ErrorClusterTally Add(RunRecord record, RunError error)
+        public ErrorClusterTally Add(RunRecord record, string message)
         {
             var isNewer = Count == 0 || record.StartedAt > LastSeenAt;
 
             return new ErrorClusterTally(
                 Count + 1,
-                isNewer ? error.Message : SampleMessage,
+                isNewer ? message : SampleMessage,
                 isNewer ? record.Id : SampleRunId,
                 isNewer ? record.StartedAt : LastSeenAt);
         }

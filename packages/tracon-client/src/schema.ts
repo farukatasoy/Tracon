@@ -449,7 +449,7 @@ export interface paths {
         };
         /**
          * Lists runs from newest to oldest.
-         * @description By default, ONLY root runs are returned. To also see child runs, use 'includeChildren=true'; pass 'rootRunId' for an entire tree, or 'parentRunId' for the direct children of a run. 'status' may be repeated ('status=Failed&status=Running') and matches a run with ANY of the statuses. 'userId' narrows the list to one user's runs, and 'label' takes a 'key:value' pair ('label=team:payments'); a bare 'label=team' matches any value of that key. 'label' may be repeated: the same key again adds an alternative value ('label=team:payments&label=team:billing' is team IN (payments, billing)), and a different key is an extra condition every run must meet (AND). At most 8 different keys, 100 values for a key, keys of 64 characters and values of 256 are accepted; more returns 400. Both dimensions are recorded from the server-side IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns the runs that continue a given run after an interruption (each continuation names the run it continues in 'continuedFromRunId'); ask again with the newest one to walk the chain forward. If a registered IRunAuthorizationHandler denies the caller, the response is 403 — the list is REJECTED, never silently filtered. A 'sessionId' longer than 200 characters, or one that starts or ends with whitespace, returns 400.
+         * @description By default, ONLY root runs are returned. To also see child runs, use 'includeChildren=true'; pass 'rootRunId' for an entire tree, or 'parentRunId' for the direct children of a run. 'status' may be repeated ('status=Failed&status=Running') and matches a run with ANY of the statuses. 'userId' narrows the list to one user's runs, and 'label' takes a 'key:value' pair ('label=team:payments'); a bare 'label=team' matches any value of that key. 'label' may be repeated: the same key again adds an alternative value ('label=team:payments&label=team:billing' is team IN (payments, billing)), and a different key is an extra condition every run must meet (AND). At most 8 different keys, 100 values for a key, keys of 64 characters and values of 256 are accepted; more returns 400. Both dimensions are recorded from the server-side IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns the runs that continue a given run after an interruption (each continuation names the run it continues in 'continuedFromRunId'); ask again with the newest one to walk the chain forward. 'startedAfter' and 'startedBefore' bound the start time, both exclusive; 'startedBefore' at or before 'startedAfter' returns 400. 'errorClass' takes a run error class ('errorClass=ProviderError'); 'Unknown' returns failed runs only, including the failed runs that carry no class. A value that names no class returns 400. If a registered IRunAuthorizationHandler denies the caller, the response is 403 — the list is REJECTED, never silently filtered. A 'sessionId' longer than 200 characters, or one that starts or ends with whitespace, returns 400.
          */
         get: operations["TraconListRuns"];
         put?: never;
@@ -11501,6 +11501,8 @@ export interface operations {
                 continuedFromRunId?: string;
                 skip?: number | string;
                 take?: number | string;
+                errorClass?: components["schemas"]["RunErrorClass"];
+                startedBefore?: string;
             };
             header?: never;
             path?: never;

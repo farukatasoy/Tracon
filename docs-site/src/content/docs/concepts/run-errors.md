@@ -45,8 +45,11 @@ Two of them are deliberately distinct — `ContentFiltered` means the *provider'
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The
 operator response differs: one is a provider setting, the other is your policy.
 
-`GET /api/stats` aggregates the classes, so a rise in one bucket is visible before
-anyone reports it.
+`GET /api/stats` aggregates the classes of the failed runs, so a rise in one bucket is
+visible before anyone reports it. `GET /api/runs?status=Failed&errorClass=ProviderError` lists
+the runs behind one number; the list also includes eval runs, which the statistics leave out.
+A failed run that carries no class counts as `Unknown`. The console's
+[dashboard](/ui/#dashboard) links each class to that list.
 
 A workflow run is classified the same way. Its `error.type` is the same stable
 identity the failing step's own run records — `loop_unsatisfied`,

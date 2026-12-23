@@ -1602,3 +1602,8 @@ override Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Cancellabl
 override Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.CancellableWriteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 override Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.WroteAnythingAsync() -> System.Threading.Tasks.ValueTask<bool>
 override sealed Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.CreateStoreAsync() -> System.Threading.Tasks.ValueTask<Tracon.IVectorSearchStore!>
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_filters_by_error_class() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_for_the_unknown_error_class_includes_failed_runs_without_a_class_and_no_other_status() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_applies_an_exclusive_start_upper_bound() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Error_class_totals_of_the_statistics_match_the_runs_the_list_returns() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Error_class_filter_does_not_return_another_tenants_runs() -> System.Threading.Tasks.Task!

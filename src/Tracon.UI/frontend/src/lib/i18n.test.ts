@@ -165,6 +165,9 @@ describe('catalogues', () => {
       'transfer.kind.skill',
       // `reviewer` and `agent` both stay English by the project's language rule; the label is nothing else.
       'agentEditor.loop.reviewerAgent',
+      // Run kinds that are the terms themselves.
+      'runs.kind.Agent',
+      'runs.kind.Workflow',
     ]);
 
     for (const key of keys) {

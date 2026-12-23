@@ -2798,6 +2798,8 @@ Tracon.RunQuery.AgentName.init -> void
 Tracon.RunQuery.Equals(Tracon.RunQuery? other) -> bool
 Tracon.RunQuery.ErrorType.get -> string?
 Tracon.RunQuery.ErrorType.init -> void
+Tracon.RunQuery.ErrorClass.get -> Tracon.RunErrorClass?
+Tracon.RunQuery.ErrorClass.init -> void
 Tracon.RunQuery.Kind.get -> Tracon.RunKind?
 Tracon.RunQuery.Kind.init -> void
 Tracon.RunQuery.ContinuedFromRunId.get -> System.Guid?
@@ -2815,6 +2817,8 @@ Tracon.RunQuery.Skip.get -> int
 Tracon.RunQuery.Skip.init -> void
 Tracon.RunQuery.StartedAfter.get -> System.DateTimeOffset?
 Tracon.RunQuery.StartedAfter.init -> void
+Tracon.RunQuery.StartedBefore.get -> System.DateTimeOffset?
+Tracon.RunQuery.StartedBefore.init -> void
 Tracon.RunQuery.Take.get -> int
 Tracon.RunQuery.Take.init -> void
 Tracon.RunQuery.TenantId.get -> string?

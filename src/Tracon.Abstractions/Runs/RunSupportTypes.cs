@@ -640,8 +640,27 @@ public sealed record RunQuery
     /// </summary>
     public string? ErrorType { get; init; }
 
-    /// <summary>Gets the lower bound on start time (UTC).</summary>
+    /// <summary>
+    /// Gets the error class (<see cref="RunError.Class"/>) whose runs are returned.
+    /// <see langword="null"/> includes every run.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A named class matches the runs that carry that class, whatever their status.
+    /// </para>
+    /// <para>
+    /// <see cref="RunErrorClass.Unknown"/> is different: it matches only <see cref="RunStatus.Failed"/> runs, and also the
+    /// failed runs that carry no class (written before error classification, or completed without an error). Those are
+    /// the runs <see cref="IRunStore.GetStatisticsAsync"/> counts as <see cref="RunErrorClass.Unknown"/>.
+    /// </para>
+    /// </remarks>
+    public RunErrorClass? ErrorClass { get; init; }
+
+    /// <summary>Gets the lower bound on start time (UTC). The bound is exclusive.</summary>
     public DateTimeOffset? StartedAfter { get; init; }
+
+    /// <summary>Gets the upper bound on start time (UTC). The bound is exclusive.</summary>
+    public DateTimeOffset? StartedBefore { get; init; }
 
     /// <summary>
     /// Gets whether only root runs are returned. Defaults to <see langword="true"/>.
