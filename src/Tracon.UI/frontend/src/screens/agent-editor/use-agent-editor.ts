@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrapAs } from '../../lib/api';
 import { useNavigate } from '../../lib/router';
 import type {
   AgentDefinition,
@@ -68,41 +68,41 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
 
   const tools = useQuery({
     queryKey: ['tools'],
-    queryFn: () => unwrap(client.GET('/api/tools')) as Promise<ToolDescriptor[]>,
+    queryFn: () => unwrapAs<ToolDescriptor[]>()(client.GET('/api/tools')),
   });
   const skills = useQuery({
     queryKey: ['skills'],
-    queryFn: () => unwrap(client.GET('/api/skills')) as Promise<AgentSkillDefinition[]>,
+    queryFn: () => unwrapAs<AgentSkillDefinition[]>()(client.GET('/api/skills')),
   });
   // Only the names of the registered servers, offered as suggestions for a remote skill row.
   const mcpServers = useQuery({
     queryKey: ['mcp-servers'],
-    queryFn: () => unwrap(client.GET('/api/mcp-servers')) as Promise<McpServerDefinition[]>,
+    queryFn: () => unwrapAs<McpServerDefinition[]>()(client.GET('/api/mcp-servers')),
   });
   const extensions = useQuery({
     queryKey: ['agent-extensions'],
-    queryFn: () => unwrap(client.GET('/api/agent-extensions')) as Promise<AgentExtensionResponse[]>,
+    queryFn: () => unwrapAs<AgentExtensionResponse[]>()(client.GET('/api/agent-extensions')),
   });
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
   });
   const providers = useQuery({
     queryKey: ['models'],
-    queryFn: () => unwrap(client.GET('/api/models')) as Promise<ModelProviderDescriptor[]>,
+    queryFn: () => unwrapAs<ModelProviderDescriptor[]>()(client.GET('/api/models')),
   });
 
   const loopCriteria = useQuery({
     queryKey: ['loop-criteria'],
-    queryFn: () => unwrap(client.GET('/api/loop-criteria')) as Promise<LoopCriterionCatalogResponse>,
+    queryFn: () => unwrapAs<LoopCriterionCatalogResponse>()(client.GET('/api/loop-criteria')),
   });
 
   const existing = useQuery({
     queryKey: ['agent', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentDetailResponse>()(
         client.GET('/api/agents/{name}', { params: { path: { name: name as string } } }),
-      ) as Promise<AgentDetailResponse>,
+      ),
     enabled: editing,
   });
 
@@ -163,14 +163,14 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
 
   const save = useMutation({
     mutationFn: () =>
-      (editing
-        ? unwrap(
+      editing
+        ? unwrapAs<AgentDefinition>()(
             client.PUT('/api/agents/{name}', {
               params: { path: { name: name as string } },
               body: request,
             }),
           )
-        : unwrap(client.POST('/api/agents', { body: request }))) as Promise<AgentDefinition>,
+        : unwrapAs<AgentDefinition>()(client.POST('/api/agents', { body: request })),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ['agents'] });
       await queryClient.invalidateQueries({ queryKey: ['agent', saved.name] });
@@ -181,7 +181,7 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
 
   // Validation never writes anything — no query is invalidated on success.
   const validate = useMutation({
-    mutationFn: () => unwrap(client.POST('/api/agents/validate', { body: request })) as Promise<AgentValidationReport>,
+    mutationFn: () => unwrapAs<AgentValidationReport>()(client.POST('/api/agents/validate', { body: request })),
   });
 
   const models = providers.data?.find((provider) => provider.name === form.provider)?.models ?? [];

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { useQuery } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { client, openStream, unwrap } from '../lib/api';
+import { client, openStream, unwrapAs } from '../lib/api';
 import { setProtocol } from '../lib/protocol';
 import { getTargetTenant } from '../lib/tenant';
 import { voiceSubProtocols } from '../lib/voice';
@@ -10,6 +10,7 @@ import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/ap
 import { act, renderScreen, screen, waitFor } from '../test/render';
 import { routes } from '../app';
 import { matchRoute } from '../lib/router';
+import type { RunRecord } from '../lib/server-types';
 import { AccessGate } from './access-gate';
 import { ActiveTenantBanner, TenantSwitcher, effectiveMeta } from './tenant-switcher';
 
@@ -44,7 +45,7 @@ const runs: FixtureRoute = {
 function RunList(): ReactNode {
   const list = useQuery({
     queryKey: ['runs'],
-    queryFn: () => unwrap(client.GET('/api/runs')) as Promise<{ id: string }[]>,
+    queryFn: () => unwrapAs<RunRecord[]>()(client.GET('/api/runs')),
   });
 
   return <ul>{list.data?.map((run) => <li key={run.id}>{run.id}</li>)}</ul>;

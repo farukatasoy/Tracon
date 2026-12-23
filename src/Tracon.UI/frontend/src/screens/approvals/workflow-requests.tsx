@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrapAs } from '../../lib/api';
 import { absoluteTime, relativeTime, shortId } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Link } from '../../lib/router';
@@ -49,13 +49,13 @@ export function WorkflowRequestsPanel(): ReactNode {
 
   const workflows = useQuery({
     queryKey: ['workflows'],
-    queryFn: () => unwrap(client.GET('/api/workflows')) as Promise<WorkflowDescriptor[]>,
+    queryFn: () => unwrapAs<WorkflowDescriptor[]>()(client.GET('/api/workflows')),
   });
 
   const requests = useQuery({
     queryKey: ['workflow-inbox', state, workflowName, page],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowPendingRequest[]>()(
         client.GET('/api/workflows/requests', {
           params: {
             query: {
@@ -66,7 +66,7 @@ export function WorkflowRequestsPanel(): ReactNode {
             },
           },
         }),
-      ) as Promise<WorkflowPendingRequest[]>,
+      ),
     // A request is answered, or runs out, on its own schedule; the list follows without a reload.
     refetchInterval: 5_000,
   });

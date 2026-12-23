@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The console's name fields apply their rule before they send.** The rule of five fields (the name of an MCP server, a schedule, an eval suite and an experiment, and the lane of a schedule) was a `pattern` the browser could not compile, so it was ignored and the form sent any value. The browser now stops such a value, a name with a space for example, with its own message. The schedule, eval suite and experiment forms state the rule under the name: letters a-z or A-Z, digits, `_` and `-`. The API accepts other names, such as `support.v2`; only the console's form refuses them, and existing records are not affected.
+  What to do:
+  - Nothing. A record that already has such a name can still be opened and saved; the name field of a stored record is not checked.
 - **A data subject id that holds `/` is exported and erased.** `GET /api/data-subjects/{id}/export` and `DELETE /api/data-subjects/{id}` passed `%2F` to your `IDataSubjectResolver` still encoded, because the server does not decode it in a path: the resolver found nothing, the answer was `200` with no rows and the subject's data stayed. The resolver, the audit entry and the erasure now get the id as you encoded it; a literal `%2F` sent as `%252F` stays literal.
   What to do:
   - **If an erasure of such an id counted 0, run it again.**

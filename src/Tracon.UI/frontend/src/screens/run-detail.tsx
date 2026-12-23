@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap, openStream, STREAM_IDLE_TIMEOUT_MS, TraconError } from '../lib/api';
+import { client, unwrap, unwrapAs, openStream, STREAM_IDLE_TIMEOUT_MS, TraconError } from '../lib/api';
 import { formatDateTime, useT } from '../lib/i18n';
 import { readSse, SseIdleTimeoutError } from '@tracon/client';
 import { foldRunEvents } from '../lib/transcript';
@@ -160,7 +160,7 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
 
   const run = useQuery({
     queryKey: ['run', id],
-    queryFn: () => unwrap(client.GET('/api/runs/{runId}', { params: { path: { runId: id } } })) as Promise<RunRecord>,
+    queryFn: () => unwrapAs<RunRecord>()(client.GET('/api/runs/{runId}', { params: { path: { runId: id } } })),
     // 'Queued' polls too: the worker has not picked the job up yet,
     // and the row transitions on its own once it does.
     refetchInterval: (query) =>
@@ -179,7 +179,7 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
   const trace = useQuery({
     queryKey: ['run-trace', id],
     queryFn: () =>
-      unwrap(client.GET('/api/runs/{runId}/trace', { params: { path: { runId: id } } })) as Promise<RunTrace>,
+      unwrapAs<RunTrace>()(client.GET('/api/runs/{runId}/trace', { params: { path: { runId: id } } })),
     enabled: finished && run.data?.parentRunId == null,
     retry: (_, error) => !(error instanceof TraconError && error.status === 404),
   });
@@ -187,9 +187,9 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
   const toolCalls = useQuery({
     queryKey: ['run-tools', id],
     queryFn: () =>
-      unwrap(
+      unwrapAs<ToolInvocationRecord[]>()(
         client.GET('/api/runs/{runId}/tools', { params: { path: { runId: id } } }),
-      ) as Promise<ToolInvocationRecord[]>,
+      ),
     enabled: finished,
   });
 
@@ -199,9 +199,9 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
   const nonTokenUsage = useQuery({
     queryKey: ['run-usage', id],
     queryFn: () =>
-      unwrap(
+      unwrapAs<NonTokenUsageRecord[]>()(
         client.GET('/api/runs/{runId}/usage', { params: { path: { runId: id } } }),
-      ) as Promise<NonTokenUsageRecord[]>,
+      ),
     enabled: finished,
   });
 
@@ -225,7 +225,7 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
   const tree = useQuery({
     queryKey: ['run-tree', id],
     queryFn: () =>
-      unwrap(client.GET('/api/runs/{runId}/tree', { params: { path: { runId: id } } })) as Promise<RunRecord[]>,
+      unwrapAs<RunRecord[]>()(client.GET('/api/runs/{runId}/tree', { params: { path: { runId: id } } })),
     enabled: partOfTree,
     refetchInterval: (query) =>
       (query.state.data ?? []).some((entry) => entry.status === 'Running') ? 2_000 : false,

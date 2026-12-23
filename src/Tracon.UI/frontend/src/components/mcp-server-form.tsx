@@ -173,7 +173,7 @@ export function McpServerForm({
             value={name}
             required
             readOnly={editing !== null}
-            pattern="[a-zA-Z0-9_-]+"
+            pattern="[a-zA-Z0-9_\-]+"
             placeholder="github"
             onChange={(event) => setName(event.target.value)}
           />

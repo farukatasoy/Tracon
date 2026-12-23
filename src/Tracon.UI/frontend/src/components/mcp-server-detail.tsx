@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Badge, Button, Empty, ErrorNote, Loading, Mono, Panel, Tabs, Unauthorized } from './ui';
 import type {
@@ -74,19 +74,19 @@ function PromptsTab({ serverName }: { serverName: string }): ReactNode {
   const prompts = useQuery({
     queryKey: ['mcp-prompts', serverName],
     queryFn: () =>
-      unwrap(
+      unwrapAs<McpPromptSummary[]>()(
         client.GET('/api/mcp-servers/{name}/prompts', { params: { path: { name: serverName } } }),
-      ) as Promise<McpPromptSummary[]>,
+      ),
   });
 
   const fetchContent = useMutation({
     mutationFn: (prompt: string) =>
-      unwrap(
+      unwrapAs<McpPromptContent>()(
         client.POST('/api/mcp-servers/{name}/prompts/{prompt}', {
           params: { path: { name: serverName, prompt } },
           body: {},
         }),
-      ) as Promise<McpPromptContent>,
+      ),
     onSuccess: (content, prompt) => {
       // The header stays ENGLISH on purpose: it is pasted into an agent's
       // instructions, which are prompt text sent to a model, not UI copy.
@@ -165,19 +165,19 @@ function ResourcesTab({
   const resources = useQuery({
     queryKey: ['mcp-resources', serverName],
     queryFn: () =>
-      unwrap(
+      unwrapAs<McpResourceSummary[]>()(
         client.GET('/api/mcp-servers/{name}/resources', { params: { path: { name: serverName } } }),
-      ) as Promise<McpResourceSummary[]>,
+      ),
   });
 
   const preview = useQuery({
     queryKey: ['mcp-resource-content', serverName, previewUri],
     queryFn: () =>
-      unwrap(
+      unwrapAs<McpResourceContent>()(
         client.GET('/api/mcp-servers/{name}/resources/read', {
           params: { path: { name: serverName }, query: { uri: previewUri as string } },
         }),
-      ) as Promise<McpResourceContent>,
+      ),
     enabled: previewUri != null,
   });
 

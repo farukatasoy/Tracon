@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { Link, useSearchParams } from '../lib/router';
 import type { EvalCaseDiff, EvalCaseDiffKind, EvalCaseResult, EvalRun, EvalRunDetailResponse, EvalRunDiff, EvalSuite } from '../lib/server-types';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
@@ -28,9 +28,9 @@ export function EvalRunDetailScreen({ id }: { id: string }): ReactNode {
   const detail = useQuery({
     queryKey: ['evalRun', id],
     queryFn: () =>
-      unwrap(
+      unwrapAs<EvalRunDetailResponse>()(
         client.GET('/api/evals/runs/{id}', { params: { path: { id } } }),
-      ) as Promise<EvalRunDetailResponse>,
+      ),
     refetchInterval: 5_000,
   });
 
@@ -230,7 +230,7 @@ function EvalRunDiffPanel({ run }: { run: EvalRun }): ReactNode {
   // carries its suite's id, so the name is resolved from the suite list first.
   const suites = useQuery({
     queryKey: ['evalSuites'],
-    queryFn: () => unwrap(client.GET('/api/evals')) as Promise<EvalSuite[]>,
+    queryFn: () => unwrapAs<EvalSuite[]>()(client.GET('/api/evals')),
   });
 
   const suiteName = suites.data?.find((suite) => suite.id === run.suiteId)?.name;
@@ -239,11 +239,11 @@ function EvalRunDiffPanel({ run }: { run: EvalRun }): ReactNode {
     queryKey: ['evalRunsForDiff', suiteName],
     enabled: suiteName != null,
     queryFn: () =>
-      unwrap(
+      unwrapAs<EvalRun[]>()(
         client.GET('/api/evals/{name}/runs', {
           params: { path: { name: suiteName as string }, query: { take: 50 } },
         }),
-      ) as Promise<EvalRun[]>,
+      ),
   });
 
   const diff = useQuery({
@@ -251,14 +251,14 @@ function EvalRunDiffPanel({ run }: { run: EvalRun }): ReactNode {
     enabled: baselineId !== '',
     retry: false,
     queryFn: () =>
-      unwrap(
+      unwrapAs<EvalRunDiff>()(
         client.GET('/api/evals/runs/{id}/diff', {
           // The server caps a page at 500. Asking for the cap keeps the groups
           // below consistent with the counters beside them for every suite that
           // fits; a larger one is reported rather than silently truncated.
           params: { path: { id: run.id }, query: { baseline: baselineId, take: 500 } },
         }),
-      ) as Promise<EvalRunDiff>,
+      ),
   });
 
   const candidates = (runs.data ?? []).filter(

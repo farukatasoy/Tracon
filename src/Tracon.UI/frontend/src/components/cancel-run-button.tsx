@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap, TraconError } from '../lib/api';
+import { client, unwrapAs, TraconError } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Button } from './ui';
 import { Tooltip } from './tooltip';
@@ -20,9 +20,9 @@ export function CancelRunButton({ runId }: { runId: string }): ReactNode {
 
   const cancel = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<RunRecord>()(
         client.POST('/api/runs/{runId}/cancel', { params: { path: { runId } } }),
-      ) as Promise<RunRecord>,
+      ),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['run', runId] }),
   });
 

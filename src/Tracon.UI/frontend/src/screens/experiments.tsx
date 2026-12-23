@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -76,7 +76,7 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const experiments = useQuery({
     queryKey: ['experiments'],
-    queryFn: () => unwrap(client.GET('/api/experiments')) as Promise<Experiment[]>,
+    queryFn: () => unwrapAs<Experiment[]>()(client.GET('/api/experiments')),
   });
 
   const needle = query.trim().toLowerCase();
@@ -101,9 +101,9 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
   const versions = useQuery({
     queryKey: ['agentVersions', form.agentName],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentDefinition[]>()(
         client.GET('/api/agents/{name}/versions', { params: { path: { name: form.agentName } } }),
-      ) as Promise<AgentDefinition[]>,
+      ),
     enabled: form.agentName.trim().length > 0,
   });
 
@@ -113,7 +113,7 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
     mutationFn: () => {
       const name = editing ?? newName;
 
-      return unwrap(
+      return unwrapAs<Experiment>()(
         client.PUT('/api/experiments/{name}', {
           params: { path: { name } },
           body: {
@@ -121,7 +121,7 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
             variants: form.variants.map(({ key, ...variant }) => variant),
           },
         }),
-      ) as Promise<Experiment>;
+      );
     },
     onSuccess: () => {
       setForm(EMPTY_FORM);
@@ -194,12 +194,12 @@ export function ExperimentsScreen({ meta }: { meta: Meta }): ReactNode {
         >
           <form className="grid gap-3 p-4" onSubmit={submit}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t('common.name')} required>
+              <Field label={t('common.name')} required hint={t('experiments.nameHint')}>
                 <TextInput
                   value={editing ?? newName}
                   required
                   disabled={editing != null}
-                  pattern="[a-zA-Z0-9_-]+"
+                  pattern="[a-zA-Z0-9_\-]+"
                   placeholder="instructions-v2-rollout"
                   data-testid="experiment-name"
                   onChange={(event) => setNewName(event.target.value)}

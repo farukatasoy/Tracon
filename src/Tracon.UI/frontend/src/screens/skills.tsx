@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { Link } from '../lib/router';
@@ -41,7 +41,7 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const skills = useQuery({
     queryKey: ['skills'],
-    queryFn: () => unwrap(client.GET('/api/skills')) as Promise<AgentSkillDefinition[]>,
+    queryFn: () => unwrapAs<AgentSkillDefinition[]>()(client.GET('/api/skills')),
   });
 
   const needle = query.trim().toLowerCase();

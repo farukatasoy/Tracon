@@ -1,6 +1,6 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import { client, unwrap } from '../../../lib/api';
+import { client, unwrapAs } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 import { Field, Select } from '../../../components/ui';
 import type { AgentDescriptor, AgentDetailResponse } from '../../../lib/server-types';
@@ -31,7 +31,7 @@ export function SharedInstructionsField({
       // Its own key: an editor opened later must not start from a copy cached here.
       queryKey: ['agent-shared-block', agent.name],
       queryFn: () =>
-        unwrap(client.GET('/api/agents/{name}', { params: { path: { name: agent.name } } })) as Promise<AgentDetailResponse>,
+        unwrapAs<AgentDetailResponse>()(client.GET('/api/agents/{name}', { params: { path: { name: agent.name } } })),
       enabled: open,
       retry: false,
     })),

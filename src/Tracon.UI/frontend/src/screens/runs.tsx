@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { Link, useNavigate, useSearchParams } from '../lib/router';
 import { fromLocalInput, NO_RUN_FILTERS, readRunFilters, runsPath, toLocalInput, type RunFilters } from '../lib/run-filters';
 import { absoluteTime, count, duration, percent, relativeTime, shortId } from '../lib/format';
@@ -127,12 +127,12 @@ export function RunsScreen(): ReactNode {
 
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
   });
   const stats = useQuery({
     queryKey: ['stats', agentName, userId, label, startedAfter],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunStatistics>()(
         client.GET('/api/stats', {
           params: {
             query: {
@@ -143,13 +143,13 @@ export function RunsScreen(): ReactNode {
             },
           },
         }),
-      ) as Promise<RunStatistics>,
+      ),
   });
 
   const runs = useQuery({
     queryKey: ['runs', address, page],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunRecord[]>()(
         client.GET('/api/runs', {
           params: {
             query: {
@@ -169,7 +169,7 @@ export function RunsScreen(): ReactNode {
             },
           },
         }),
-      ) as Promise<RunRecord[]>,
+      ),
     // A run in flight changes on its own; the list should follow without a reload.
     refetchInterval: 5_000,
   });

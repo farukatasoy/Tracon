@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TenantDescriptor, TraconMetaResponse as Meta } from '@tracon/client';
-import { client, ownTenantHeaders, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Link } from '../lib/router';
 import { TENANT_DIRECTORY_KEY, isTenantId } from '../lib/tenant';
@@ -59,7 +59,7 @@ function TenantRecords(): ReactNode {
 
   const records = useQuery({
     queryKey: RECORDS_KEY,
-    queryFn: () => unwrap(client.GET('/api/tenants', { headers: ownTenantHeaders() })) as Promise<TenantDescriptor[]>,
+    queryFn: () => unwrapAs<TenantDescriptor[]>()(client.GET('/api/tenants', { headers: ownTenantHeaders() })),
   });
 
   // The switcher lists the same records by default, so both are read again after a write.

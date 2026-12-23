@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client as apiClient, unwrap } from '../lib/api';
+import { client as apiClient, unwrap, unwrapAs } from '../lib/api';
 import { count, relativeTime } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
 import { isValidLimit, toLimit } from '../lib/limits';
@@ -82,20 +82,20 @@ export function RetentionPanel({ canAdminister }: { canAdminister: boolean }): R
 
   const preview = useQuery({
     queryKey: ['retention-preview'],
-    queryFn: () => unwrap(apiClient.GET('/api/retention/preview')) as Promise<RetentionPreview[]>,
+    queryFn: () => unwrapAs<RetentionPreview[]>()(apiClient.GET('/api/retention/preview')),
     enabled: canAdminister,
   });
   const policies = useQuery({
     queryKey: ['retention-policies'],
-    queryFn: () => unwrap(apiClient.GET('/api/retention')) as Promise<RetentionPolicy[]>,
+    queryFn: () => unwrapAs<RetentionPolicy[]>()(apiClient.GET('/api/retention')),
     enabled: canAdminister,
   });
   const history = useQuery({
     queryKey: ['retention-history'],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RetentionRun[]>()(
         apiClient.GET('/api/retention/history', { params: { query: { take: 10 } } }),
-      ) as Promise<RetentionRun[]>,
+      ),
     enabled: canAdminister,
   });
 
@@ -328,7 +328,7 @@ function PolicyForm({
 
   const save = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<RetentionPolicy>()(
         apiClient.PUT('/api/retention/{target}', {
           params: { path: { target } },
           body: {
@@ -338,7 +338,7 @@ function PolicyForm({
             enabled,
           },
         }),
-      ) as Promise<RetentionPolicy>,
+      ),
     onSuccess: onSaved,
   });
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrapAs } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import { count } from '../../lib/format';
 import type { SpeakResponse } from '../../lib/server-types';
@@ -38,13 +38,13 @@ export function SpeakButton({ text, sessionId }: { text: string; sessionId: stri
     setNote(null);
 
     try {
-      const result = (await unwrap(client.POST('/api/voice/speak', { body: { text, sessionId } }))) as SpeakResponse;
-      const blob = (await unwrap(
+      const result = await unwrapAs<SpeakResponse>()(client.POST('/api/voice/speak', { body: { text, sessionId } }));
+      const blob = await unwrapAs<Blob>()(
         client.GET('/api/attachments/{id}', {
           params: { path: { id: result.attachment.id } },
           parseAs: 'blob',
         }),
-      )) as Blob;
+      );
 
       setUrl(URL.createObjectURL(blob));
       setState('ready');

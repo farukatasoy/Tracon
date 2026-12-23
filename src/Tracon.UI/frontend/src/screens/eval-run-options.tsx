@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { EvalRunTriggerRequest } from '@tracon/client';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import type { AgentDefinition, AgentDetailResponse, EvalCase, ModelProviderDescriptor } from '../lib/server-types';
 import { AgentVersionSelect } from '../components/agent-version-select';
@@ -70,18 +70,18 @@ export function EvalRunOptions({
   const agent = useQuery({
     queryKey: ['agent', agentName],
     queryFn: () =>
-      unwrap(client.GET('/api/agents/{name}', { params: { path: { name: agentName } } })) as Promise<AgentDetailResponse>,
+      unwrapAs<AgentDetailResponse>()(client.GET('/api/agents/{name}', { params: { path: { name: agentName } } })),
   });
   const providers = useQuery({
     queryKey: ['models'],
-    queryFn: () => unwrap(client.GET('/api/models')) as Promise<ModelProviderDescriptor[]>,
+    queryFn: () => unwrapAs<ModelProviderDescriptor[]>()(client.GET('/api/models')),
   });
   // The version select reads the same list; a chosen version is what the run compiles, so its model is read from it.
   const versions = useQuery({
     queryKey: ['agent-versions', agentName],
     enabled: draft.version !== null,
     queryFn: () =>
-      unwrap(client.GET('/api/agents/{name}/versions', { params: { path: { name: agentName } } })) as Promise<AgentDefinition[]>,
+      unwrapAs<AgentDefinition[]>()(client.GET('/api/agents/{name}/versions', { params: { path: { name: agentName } } })),
   });
 
   if (agent.isPending) {

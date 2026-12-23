@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrap, unwrapAs } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import { handoffsOf, stepsOf } from '../../lib/workflow-steps';
 import { DiffView, FieldDiffTable } from '../../components/diff-view';
@@ -40,9 +40,7 @@ export function WorkflowVersions({
       <VersionHistory<WorkflowDefinition>
         queryKey={['workflow-versions', name]}
         load={() =>
-          unwrap(client.GET('/api/workflows/{name}/versions', { params: { path: { name } } })) as Promise<
-            WorkflowDefinition[]
-          >
+          unwrapAs<WorkflowDefinition[]>()(client.GET('/api/workflows/{name}/versions', { params: { path: { name } } }))
         }
         rollback={(version) =>
           unwrap(client.POST('/api/workflows/{name}/rollback', { params: { path: { name } }, body: { version } }))
@@ -81,9 +79,9 @@ function WorkflowVersionCompare({ name, a, b }: { name: string; a: number; b: nu
   const diff = useQuery({
     queryKey: ['workflow-version-diff', name, a, b],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowVersionDiffResponse>()(
         client.GET('/api/workflows/{name}/versions/{a}/diff/{b}', { params: { path: { name, a, b } } }),
-      ) as Promise<WorkflowVersionDiffResponse>,
+      ),
   });
 
   return (

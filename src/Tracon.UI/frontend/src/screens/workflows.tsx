@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
 import {
@@ -40,7 +40,7 @@ export function WorkflowsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const workflows = useQuery({
     queryKey: ['workflows'],
-    queryFn: () => unwrap(client.GET('/api/workflows')) as Promise<WorkflowDescriptor[]>,
+    queryFn: () => unwrapAs<WorkflowDescriptor[]>()(client.GET('/api/workflows')),
   });
 
   const filtered = useFilteredWorkflows(workflows.data, query, origin);

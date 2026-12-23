@@ -1,12 +1,11 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import { client, unwrap } from '../../../lib/api';
+import type { McpSkillSummary } from '@tracon/client';
+import { client, unwrapAs } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 import { Button, Panel, Select, TextInput } from '../../../components/ui';
 import type { McpServerDefinition } from '../../../lib/server-types';
 import type { FormState, McpSkillRow } from '../model';
-
-type ListedSkill = { name: string; contentSha256?: string | null };
 
 /**
  * Skills of the tenant's MCP servers, one row per skill: server, skill name and an optional content pin.
@@ -38,11 +37,11 @@ export function McpSkillsSection({
     queries: asked.map((name) => ({
       queryKey: ['mcp-server-skills', name],
       queryFn: () =>
-        unwrap(client.GET('/api/mcp-servers/{name}/skills', { params: { path: { name } } })) as Promise<ListedSkill[]>,
+        unwrapAs<McpSkillSummary[]>()(client.GET('/api/mcp-servers/{name}/skills', { params: { path: { name } } })),
       retry: false,
     })),
   });
-  const listOf = (server: string): ListedSkill[] | null => {
+  const listOf = (server: string): McpSkillSummary[] | null => {
     const data = lists[asked.indexOf(server)]?.data;
 
     return Array.isArray(data) && data.length > 0 ? data : null;

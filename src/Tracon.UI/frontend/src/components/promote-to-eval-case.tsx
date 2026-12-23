@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { useNavigate } from '../lib/router';
 import { Button, ErrorNote, Panel, Select } from './ui';
@@ -21,7 +21,7 @@ export function PromoteToEvalCase({ runId }: { runId: string }): ReactNode {
   const navigate = useNavigate();
   const suites = useQuery({
     queryKey: ['eval-suites'],
-    queryFn: () => unwrap(client.GET('/api/evals')) as Promise<EvalSuite[]>,
+    queryFn: () => unwrapAs<EvalSuite[]>()(client.GET('/api/evals')),
   });
   const [suiteName, setSuiteName] = useState('');
 

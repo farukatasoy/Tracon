@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, openStream, unwrap } from '../../lib/api';
+import { client, openStream, unwrapAs } from '../../lib/api';
 import { hasMissingRequiredParameter } from '../../components/parameter-inputs';
 import { readSse } from '@tracon/client';
 import {
@@ -73,7 +73,7 @@ export function usePlaygroundRun(
 
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
   });
   const urlSessionId = useSearchParams().get('sessionId');
 
@@ -96,7 +96,7 @@ export function usePlaygroundRun(
   const agentDetail = useQuery({
     queryKey: ['agent-detail', selected],
     queryFn: () =>
-      unwrap(client.GET('/api/agents/{name}', { params: { path: { name: selected } } })) as Promise<AgentDetailResponse>,
+      unwrapAs<AgentDetailResponse>()(client.GET('/api/agents/{name}', { params: { path: { name: selected } } })),
     enabled: selected.length > 0,
   });
   const parameterSchema = agentDetail.data?.definition?.parameters ?? [];
@@ -130,9 +130,9 @@ export function usePlaygroundRun(
     let cancelled = false;
 
     void (
-      unwrap(
+      unwrapAs<SessionDetailResponse>()(
         client.GET('/api/sessions/{sessionId}', { params: { path: { sessionId: urlSessionId } } }),
-      ) as Promise<SessionDetailResponse>
+      )
     )
       .then((detail) => {
         if (cancelled) {
@@ -215,7 +215,7 @@ export function usePlaygroundRun(
         let conversationId = sessionId;
 
         if (conversationId === null) {
-          const created = (await unwrap(client.POST('/v1/conversations'))) as ConversationResource;
+          const created = await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'));
 
           conversationId = created.id;
           setSessionId(conversationId);
@@ -443,7 +443,7 @@ export function usePlaygroundRun(
 
     try {
       if (sessionId === null) {
-        const created = (await unwrap(client.POST('/v1/conversations'))) as ConversationResource;
+        const created = await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'));
 
         setSessionId(created.id);
       }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, openStream, STREAM_IDLE_TIMEOUT_MS, TraconError, unwrap } from '../lib/api';
+import { client, openStream, STREAM_IDLE_TIMEOUT_MS, TraconError, unwrap, unwrapAs } from '../lib/api';
 import { readSse, SseIdleTimeoutError } from '@tracon/client';
 import { Link, useNavigate, useSearchParams } from '../lib/router';
 import { shortId } from '../lib/format';
@@ -61,7 +61,7 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
   const workflow = useQuery({
     queryKey: ['workflow-descriptor', name],
     queryFn: async () => {
-      const list = (await unwrap(client.GET('/api/workflows'))) as WorkflowDescriptor[];
+      const list = await unwrapAs<WorkflowDescriptor[]>()(client.GET('/api/workflows'));
 
       return list.find((entry) => entry.name === name) ?? null;
     },
@@ -70,9 +70,9 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
   const graph = useQuery({
     queryKey: ['workflow-graph', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowGraph>()(
         client.GET('/api/workflows/{name}/graph', { params: { path: { name } } }),
-      ) as Promise<WorkflowGraph>,
+      ),
   });
 
   const linkedRunId = useSearchParams().get('runId');
@@ -118,9 +118,9 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
   const linkedRun = useQuery({
     queryKey: ['run', runId],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunRecord>()(
         client.GET('/api/runs/{runId}', { params: { path: { runId: runId as string } } }),
-      ) as Promise<RunRecord>,
+      ),
     enabled: fromAddress,
   });
   const ownsRun =
@@ -134,11 +134,11 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
   const pending = useQuery({
     queryKey: ['workflow-requests', runId],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowPendingRequest[]>()(
         client.GET('/api/workflows/runs/{runId}/requests', {
           params: { path: { runId: runId as string } },
         }),
-      ) as Promise<WorkflowPendingRequest[]>,
+      ),
     enabled: finished,
   });
 
@@ -149,11 +149,11 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
   const responses = useQuery({
     queryKey: ['workflow-responses', runId],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowResponseRecord[]>()(
         client.GET('/api/workflows/runs/{runId}/responses', {
           params: { path: { runId: runId as string } },
         }),
-      ) as Promise<WorkflowResponseRecord[]>,
+      ),
     enabled: finished,
   });
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { count, latencyText, relativeTime } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
 import { Link } from '../lib/router';
@@ -75,11 +75,11 @@ export function ModelsScreen(): ReactNode {
 
   const providers = useQuery({
     queryKey: ['models'],
-    queryFn: () => unwrap(client.GET('/api/models')) as Promise<ModelProviderDescriptor[]>,
+    queryFn: () => unwrapAs<ModelProviderDescriptor[]>()(client.GET('/api/models')),
   });
   const health = useQuery({
     queryKey: ['models-health'],
-    queryFn: () => unwrap(client.GET('/api/models/health')) as Promise<ModelProviderHealth[]>,
+    queryFn: () => unwrapAs<ModelProviderHealth[]>()(client.GET('/api/models/health')),
     // While a provider looks unhealthy (possibly a circuit breaker counting
     // down its break duration), poll gently so the card catches up without a
     // dedicated countdown timer.
@@ -89,11 +89,11 @@ export function ModelsScreen(): ReactNode {
 
   const checkNow = useMutation({
     mutationFn: (name: string) =>
-      unwrap(
+      unwrapAs<ModelProviderHealth>()(
         client.GET('/api/models/health/{provider}', {
           params: { path: { provider: name }, query: { refresh: true } },
         }),
-      ) as Promise<ModelProviderHealth>,
+      ),
     onSuccess: (result) => {
       queryClient.setQueryData<ModelProviderHealth[]>(['models-health'], (current) =>
         current === undefined

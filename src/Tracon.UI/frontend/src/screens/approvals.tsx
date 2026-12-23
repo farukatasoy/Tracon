@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { Link } from '../lib/router';
@@ -54,15 +54,15 @@ export function ApprovalsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const approvals = useQuery({
     queryKey: ['approvals-pending'],
-    queryFn: () => unwrap(client.GET('/api/approvals/pending')) as Promise<PendingApproval[]>,
+    queryFn: () => unwrapAs<PendingApproval[]>()(client.GET('/api/approvals/pending')),
     refetchInterval: 5_000,
   });
 
   const decide = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-      unwrap(
+      unwrapAs<PendingApproval>()(
         client.POST('/api/approvals/{id}/decide', { params: { path: { id } }, body: { approved } }),
-      ) as Promise<PendingApproval>,
+      ),
     onSuccess: () => {
       setConfirming(null);
       void queryClient.invalidateQueries({ queryKey: ['approvals-pending'] });

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client as apiClient, unwrap } from '../lib/api';
+import { client as apiClient, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -124,7 +124,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const schedules = useQuery({
     queryKey: ['schedules'],
-    queryFn: () => unwrap(apiClient.GET('/api/schedules')) as Promise<JobSchedule[]>,
+    queryFn: () => unwrapAs<JobSchedule[]>()(apiClient.GET('/api/schedules')),
   });
   // The keys the server will actually accept. Hard-coding them here is what
   // made the old screen offer exactly two of the nine built-in kinds and none
@@ -132,17 +132,17 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
   // dropdown reads it from there.
   const handlerKeys = useQuery({
     queryKey: ['schedule-handler-keys'],
-    queryFn: () => unwrap(apiClient.GET('/api/schedules/handler-keys')) as Promise<string[]>,
+    queryFn: () => unwrapAs<string[]>()(apiClient.GET('/api/schedules/handler-keys')),
     enabled: meta.roles.canAdminister,
   });
   const jobs = useQuery({
     queryKey: ['jobs', laneFilter],
     queryFn: () =>
-      unwrap(
+      unwrapAs<JobRecord[]>()(
         apiClient.GET('/api/jobs', {
           params: { query: { take: 50, lane: laneFilter.length > 0 ? laneFilter : undefined } },
         }),
-      ) as Promise<JobRecord[]>,
+      ),
     // A running job's counters move on their own; the list should follow.
     refetchInterval: 5_000,
   });
@@ -154,7 +154,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
     mutationFn: () => {
       const payload = JSON.parse(form.payload) as unknown;
 
-      return unwrap(
+      return unwrapAs<JobSchedule>()(
         apiClient.PUT('/api/schedules/{name}', {
           params: { path: { name: form.name } },
           body: {
@@ -167,7 +167,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
             enabled: form.enabled,
           },
         }),
-      ) as Promise<JobSchedule>;
+      );
     },
     onSuccess: () => {
       setForm(EMPTY_FORM);
@@ -186,9 +186,9 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const trigger = useMutation({
     mutationFn: (name: string) =>
-      unwrap(
+      unwrapAs<JobRecord>()(
         apiClient.POST('/api/schedules/{name}/trigger', { params: { path: { name } } }),
-      ) as Promise<JobRecord>,
+      ),
     onSuccess: invalidateJobs,
   });
 
@@ -249,12 +249,12 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
           className="mb-4"
         >
           <form className="grid gap-3 p-4 sm:grid-cols-2" onSubmit={submit}>
-            <Field label={t('common.name')} required>
+            <Field label={t('common.name')} required hint={t('jobs.nameHint')}>
               <TextInput
                 value={form.name}
                 required
                 disabled={editing != null}
-                pattern="[a-zA-Z0-9_-]+"
+                pattern="[a-zA-Z0-9_\-]+"
                 placeholder="nightly-report"
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
               />
@@ -310,7 +310,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
             <Field label={t('jobs.lane')} hint={t('jobs.laneHint')}>
               <TextInput
                 value={form.lane}
-                pattern="[a-z0-9][a-z0-9._-]{0,63}"
+                pattern="[a-z0-9][a-z0-9._\-]{0,63}"
                 placeholder="default"
                 onChange={(event) => setForm({ ...form, lane: event.target.value })}
               />
