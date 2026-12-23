@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Breaking: a webhook delivery that failed or was dropped can be sent again.** A receiver that was down longer than the attempts last lost the event: the history kept the payload and nothing sent it. `POST /api/webhooks/{name}/deliveries/{id}/redeliver` (role `Admin`, scope `PlatformAdmin`) makes a `Failed` or `Dropped` delivery `Pending` and queues it again with the same delivery id and body; the address, headers and signature are taken anew. It answers `202`, `409` for a `Pending` or `Delivered` delivery, for the second of two requests and while publishing is off, `400` for a disabled subscription and `404` for another subscription's delivery. It is audited as `webhook.redelivered`. In the console the delivery history now shows each error, filters by status and has a **Redeliver** button. New in both clients: `TraconRedeliverWebhook`.
+  What to do:
+  - **Breaking: if you implement `IWebhookStore`, add `TryReopenDeliveryAsync`.** It is one conditional write: a `Failed` or `Dropped` delivery of the given tenant becomes `Pending`, and exactly one of several concurrent callers gets `true`. Then run the new `WebhookStoreContract` cases.
+  - Nothing else. Deduplicate on the delivery id, as for any retry.
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

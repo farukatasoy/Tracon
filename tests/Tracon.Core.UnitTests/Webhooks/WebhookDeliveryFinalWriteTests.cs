@@ -379,6 +379,9 @@ public sealed class WebhookDeliveryFinalWriteTests
         public ValueTask<WebhookDelivery?> GetDeliveryAsync(Guid deliveryId, CancellationToken cancellationToken = default)
             => inner.GetDeliveryAsync(deliveryId, cancellationToken);
 
+        public ValueTask<bool> TryReopenDeliveryAsync(string tenantId, Guid deliveryId, CancellationToken cancellationToken = default)
+            => inner.TryReopenDeliveryAsync(tenantId, deliveryId, cancellationToken);
+
         public ValueTask<IReadOnlyList<WebhookDelivery>> QueryDeliveriesAsync(WebhookDeliveryQuery query, CancellationToken cancellationToken = default)
             => inner.QueryDeliveriesAsync(query, cancellationToken);
 

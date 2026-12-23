@@ -72,7 +72,10 @@ names them before you save.
 
 Delivery goes through the job queue, so a `test` call reports that it was queued, not
 how it went. The delivery history has one entry per event carrying the latest status and
-attempt count — retries update that entry rather than adding rows.
+attempt count — retries update that entry rather than adding rows. A delivery whose attempts
+ran out is `Failed`; one that could not be sent at all, because its subscription was off or
+its address or a key name was refused, is `Dropped`. [Send it again](#send-a-delivery-again)
+once the cause is fixed.
 
 A delivery your receiver accepted with a `2xx` is not sent again because Tracon could
 not record the result. Tracon tries the result writes again for a third of the job
@@ -111,6 +114,37 @@ subscription does not reach the limit one delivery early.
 Address validation happens inside the socket connect callback, so the address
 validated is the address connected to. See
 [securing the endpoints](/getting-started/security/) for why.
+
+## Send a delivery again
+
+A receiver that was down for longer than the attempts last keeps nothing of the event, and
+the delivery history does. `POST /api/webhooks/{name}/deliveries/{id}/redeliver` (role
+`Admin`, API key scope `PlatformAdmin`) makes a `Failed` or `Dropped` delivery `Pending` and
+queues it again; the console has a **Redeliver** button on the same rows.
+
+| What stays | What is taken anew at delivery time |
+|---|---|
+| The delivery id in `X-Tracon-Delivery` | The address, the headers and the values they are read from |
+| The body, including `occurredAt` | The signing key, the timestamp and the signature |
+
+- A receiver that processed the delivery and lost its answer sees the same id and can ignore
+  it. An old event can arrive after newer ones: order by `occurredAt`, not by arrival.
+- The answer is `202` with the delivery as queued. It does not say whether the receiver
+  accepted it; read that from the history. The attempts start again at one.
+- A `Pending` or `Delivered` delivery is `409`, and so is the second of two requests for one
+  delivery, and every request while `Tracon:Webhooks:Enabled` is `false`. A disabled
+  subscription is `400`: turn it on first. A delivery that is not the named subscription's
+  is `404`.
+- [Retention](/concepts/retention/) removes delivered entries only, so a `Failed` or
+  `Dropped` delivery stays until its subscription is deleted.
+- When the job cannot be queued, the delivery gets its previous status back and the answer
+  is `500`. A process that stops between the two writes leaves the delivery `Pending` with
+  no job; the same window exists when an event is first published.
+- A redelivery that fails again does not count the delivery twice toward disabling the
+  subscription, unless another delivery's failure was counted in between.
+- There is no bulk redelivery: a receiver that just came back would get everything at once.
+- Each redelivery is written to the audit trail as `webhook.redelivered`, with the
+  subscription name and the delivery id, never the body.
 
 ## Read next
 

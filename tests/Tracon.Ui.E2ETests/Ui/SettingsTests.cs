@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
@@ -376,6 +378,87 @@ public sealed class SettingsTests(BrowserFixture browsers)
         saved.Events.ShouldBe(["run.failed"]);
         saved.Headers["X-Team"].ShouldBe("orders");
         saved.HeaderConfigurationKeys["X-Api-Key"].ShouldBe("Tracon:WebhookSecrets:OrdersApi");
+    }
+
+    /// <summary>
+    /// A delivery that ran out of attempts is sent again from the history: the console shows why it failed, asks the
+    /// server by status, and the receiver gets the same delivery id.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_delivery_is_sent_again_from_the_history()
+    {
+        var received = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        IServiceProvider? services = null;
+        await using var host = await UiHost.StartAsync(
+            configureServices: static collection =>
+            {
+                collection.Configure<TraconWebhookOptions>(static options => options.AllowInsecureHttp = true);
+                collection.Configure<TraconSchedulingOptions>(static options => options.PollInterval = TimeSpan.FromMilliseconds(50));
+            },
+            configureApp: app =>
+            {
+                services = app.Services;
+                app.MapPost("/receiver", (HttpRequest request) =>
+                {
+                    received.Enqueue(request.Headers["X-Tracon-Delivery"].ToString());
+
+                    return Results.Ok();
+                });
+            });
+        var store = services!.GetRequiredService<IWebhookStore>();
+        var subscription = await store.SaveSubscriptionAsync(new WebhookSubscription
+        {
+            Id = Guid.NewGuid(),
+            TenantId = "default",
+            Name = "order-service",
+            Url = $"{host.BaseAddress}/receiver",
+            Events = ["run.failed"],
+            Enabled = true,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        var delivery = await store.CreateDeliveryAsync(new WebhookDelivery
+        {
+            Id = Guid.NewGuid(),
+            SubscriptionId = subscription.Id,
+            TenantId = "default",
+            EventType = "run.failed",
+            Payload = "{}",
+            Status = WebhookDeliveryStatus.Pending,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        await store.RecordDeliveryResultAsync(new WebhookDeliveryResult
+        {
+            DeliveryId = delivery.Id,
+            Status = WebhookDeliveryStatus.Failed,
+            Attempt = 5,
+            ResponseCode = 503,
+            Error = "HTTP 503",
+            RecordedAt = DateTimeOffset.UtcNow,
+        });
+
+        await using var session = await Session.OpenAsync(browsers, host);
+        await session.Page.GotoAsync($"{host.UiAddress}/settings");
+
+        var row = session.Page.GetByTestId("webhook-row");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Deliveries", Exact = true }).ClickAsync();
+        await Expect(row.GetByTestId("webhook-delivery-error")).ToHaveTextAsync("HTTP 503");
+
+        var filter = row.GetByTestId("webhook-delivery-status");
+        await filter.SelectOptionAsync("Delivered");
+        await Expect(row.GetByText("No delivery with this status.", new() { Exact = true })).ToBeVisibleAsync();
+        await filter.SelectOptionAsync(string.Empty);
+
+        await row.GetByTestId("webhook-redeliver").ClickAsync();
+        await Expect(row.GetByTestId("webhook-redeliver")).ToHaveCountAsync(0);
+
+        await WaitUntil.TrueAsync(
+            async () => (await store.GetDeliveryAsync(delivery.Id))?.Status == WebhookDeliveryStatus.Delivered,
+            "the delivery to be accepted");
+        received.ShouldBe([delivery.Id.ToString()]);
+
+        await filter.SelectOptionAsync("Delivered");
+        await Expect(row.GetByTestId("webhook-delivery")).ToContainTextAsync("delivered");
     }
 
     [Fact]

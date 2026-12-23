@@ -23,6 +23,7 @@ import {
   Mono,
   Panel,
   PanelBand,
+  Select,
   Td,
   Th,
   Table,
@@ -45,6 +46,9 @@ const EVENTS = [
   'quota.threshold',
   'run.score.low',
 ] as const;
+
+/** Every state a delivery can be in. Mirrors `WebhookDeliveryStatus` on the server. */
+const DELIVERY_STATUSES: readonly WebhookDeliveryStatus[] = ['Pending', 'Delivered', 'Failed', 'Dropped'];
 
 /**
  * The key of every write of a subscription. A write is pending until the list has been read again; until then no form
@@ -299,57 +303,117 @@ function SubscriptionRow({
 
 function Deliveries({ name }: { name: string }): ReactNode {
   const t = useT();
+  const [status, setStatus] = useState<WebhookDeliveryStatus | ''>('');
   const deliveries = useQuery({
-    queryKey: ['webhook-deliveries', name],
+    queryKey: ['webhook-deliveries', name, status],
     queryFn: () =>
       unwrap(
         client.GET('/api/webhooks/{name}/deliveries', {
-          params: { path: { name }, query: { take: 20 } },
+          params: { path: { name }, query: { take: 20, ...(status === '' ? {} : { status }) } },
         }),
       ) as Promise<WebhookDelivery[]>,
   });
 
-  if (deliveries.isPending) {
-    return <Loading rows={3} />;
-  }
+  return (
+    <div className="mt-3 space-y-2">
+      <Select
+        value={status}
+        onChange={(value) => setStatus(value as WebhookDeliveryStatus | '')}
+        ariaLabel={t('webhooks.statusFilter')}
+        testId="webhook-delivery-status"
+        className="w-44"
+      >
+        <option value="">{t('webhooks.allStatuses')}</option>
+        {DELIVERY_STATUSES.map((value) => (
+          <option key={value} value={value}>
+            {value.toLowerCase()}
+          </option>
+        ))}
+      </Select>
 
-  if (deliveries.isError) {
-    return <ErrorNote error={deliveries.error} onRetry={() => void deliveries.refetch()} />;
-  }
+      {deliveries.isPending ? (
+        <Loading rows={3} />
+      ) : deliveries.isError ? (
+        <ErrorNote error={deliveries.error} onRetry={() => void deliveries.refetch()} />
+      ) : deliveries.data.length === 0 ? (
+        <p className="text-sm text-subtle">
+          {status === '' ? t('webhooks.noDeliveries') : t('webhooks.noDeliveriesWithStatus')}
+        </p>
+      ) : (
+        <div className="rounded-md border border-line">
+          <Table>
+            <thead>
+              <tr>
+                <Th>{t('webhooks.event')}</Th>
+                <Th>{t('common.status')}</Th>
+                <Th>{t('webhooks.code')}</Th>
+                <Th>{t('jobs.attempt')}</Th>
+                <Th>{t('audit.when')}</Th>
+                <Th>
+                  <span className="sr-only">{t('common.actions')}</span>
+                </Th>
+              </tr>
+            </thead>
+            <tbody>
+              {deliveries.data.map((delivery) => (
+                <DeliveryRow key={delivery.id} name={name} delivery={delivery} />
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      )}
+    </div>
+  );
+}
 
-  if (deliveries.data.length === 0) {
-    return <p className="mt-3 text-sm text-subtle">{t('webhooks.noDeliveries')}</p>;
-  }
+function DeliveryRow({ name, delivery }: { name: string; delivery: WebhookDelivery }): ReactNode {
+  const t = useT();
+  const queryClient = useQueryClient();
+  // Read back after a refusal too: a 409 means the row is no longer what the table shows.
+  const redeliver = useMutation({
+    mutationFn: () =>
+      unwrap(
+        client.POST('/api/webhooks/{name}/deliveries/{id}/redeliver', {
+          params: { path: { name, id: delivery.id } },
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['webhook-deliveries', name] }),
+  });
+  const ended = delivery.status === 'Failed' || delivery.status === 'Dropped';
 
   return (
-    <div className="mt-3 rounded-md border border-line">
-      <Table>
-        <thead>
-          <tr>
-            <Th>{t('webhooks.event')}</Th>
-            <Th>{t('common.status')}</Th>
-            <Th>{t('webhooks.code')}</Th>
-            <Th>{t('jobs.attempt')}</Th>
-            <Th>{t('audit.when')}</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {deliveries.data.map((delivery) => (
-            <tr key={delivery.id}>
-              <Td>
-                <Mono>{delivery.eventType}</Mono>
-              </Td>
-              <Td>
-                <Badge tone={deliveryTone(delivery.status)}>{delivery.status.toLowerCase()}</Badge>
-              </Td>
-              <Td>{delivery.responseCode ?? '—'}</Td>
-              <Td>{delivery.attempt}</Td>
-              <Td title={delivery.error ?? undefined}>{relativeTime(delivery.createdAt)}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-    </div>
+    <>
+      <tr data-testid="webhook-delivery">
+        <Td>
+          <Mono>{delivery.eventType}</Mono>
+        </Td>
+        <Td>
+          <Badge tone={deliveryTone(delivery.status)}>{delivery.status.toLowerCase()}</Badge>
+          {delivery.error != null && (
+            <p className="mt-1 max-w-xs text-xs break-words text-subtle" data-testid="webhook-delivery-error">
+              {delivery.error}
+            </p>
+          )}
+        </Td>
+        <Td>{delivery.responseCode ?? '—'}</Td>
+        <Td>{delivery.attempt}</Td>
+        <Td>{relativeTime(delivery.createdAt)}</Td>
+        <Td className="text-right">
+          {ended && (
+            <Button tone="ghost" testId="webhook-redeliver" busy={redeliver.isPending} onClick={() => redeliver.mutate()}>
+              {t('webhooks.redeliver')}
+            </Button>
+          )}
+        </Td>
+      </tr>
+      {redeliver.isError && (
+        <tr>
+          <Td className="text-left" colSpan={6}>
+            <ErrorNote error={redeliver.error} />
+          </Td>
+        </tr>
+      )}
+    </>
   );
 }
 

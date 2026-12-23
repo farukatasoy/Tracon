@@ -226,7 +226,7 @@ experiment, and automatic rollback is off until you configure it.
 | Rate limiting | HTTP requests | Off by default; partition by tenant or globally; counted per instance, or for the whole deployment with `Tracon:RateLimit:Scope = Deployment` |
 | Approvals | Tool execution and queued resume | Expiring requests, explicit decisions, and revocable standing rules |
 | Audit trail | Administrative writes | Actor, action, entity, before/after data, secret masking, and a per-tenant hash chain that an HMAC key from `Tracon:Audit:ChainKeyId` signs; best-effort except for [nine fail-closed operations](/concepts/governance/#what-is-guaranteed-to-be-written) |
-| Webhooks | Signed outbound events | HTTPS, SSRF checks, response limits, reserved-header rejection, credential headers by configuration key name, retry jobs, and failure disablement |
+| Webhooks | Signed outbound events | HTTPS, SSRF checks, response limits, reserved-header rejection, credential headers by configuration key name, retry jobs, redelivery of a failed or dropped event, and failure disablement |
 | Outbound network guard | `Tracon:Egress` | One guard for webhook delivery, MCP connections, tenant provider endpoints, generated image URLs and live voice; private network targets refused by default, checked inside the socket connect callback. The endpoint of a `Use...()` call is not guarded |
 | Configuration key prefixes | Stored secret references | A record stores a key **name**, never a value, and each name must sit under an allowed prefix; a credential-looking plain header is refused |
 | At-rest content protection | `AddContentProtection(...)` | Off by default; AES-256-GCM encrypts session state, chat history, run inputs and events, tool arguments/results, agent files, and attachments before they reach the database or your own attachment storage |
@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-194-operation HTTP reference.
+195-operation HTTP reference.
 
 ## Embedding points
 
@@ -6380,7 +6380,10 @@ names them before you save.
 
 Delivery goes through the job queue, so a `test` call reports that it was queued, not
 how it went. The delivery history has one entry per event carrying the latest status and
-attempt count — retries update that entry rather than adding rows.
+attempt count — retries update that entry rather than adding rows. A delivery whose attempts
+ran out is `Failed`; one that could not be sent at all, because its subscription was off or
+its address or a key name was refused, is `Dropped`. [Send it again](#send-a-delivery-again)
+once the cause is fixed.
 
 A delivery your receiver accepted with a `2xx` is not sent again because Tracon could
 not record the result. Tracon tries the result writes again for a third of the job
@@ -6419,6 +6422,37 @@ subscription does not reach the limit one delivery early.
 Address validation happens inside the socket connect callback, so the address
 validated is the address connected to. See
 [securing the endpoints](/getting-started/security/) for why.
+
+## Send a delivery again
+
+A receiver that was down for longer than the attempts last keeps nothing of the event, and
+the delivery history does. `POST /api/webhooks/{name}/deliveries/{id}/redeliver` (role
+`Admin`, API key scope `PlatformAdmin`) makes a `Failed` or `Dropped` delivery `Pending` and
+queues it again; the console has a **Redeliver** button on the same rows.
+
+| What stays | What is taken anew at delivery time |
+|---|---|
+| The delivery id in `X-Tracon-Delivery` | The address, the headers and the values they are read from |
+| The body, including `occurredAt` | The signing key, the timestamp and the signature |
+
+- A receiver that processed the delivery and lost its answer sees the same id and can ignore
+  it. An old event can arrive after newer ones: order by `occurredAt`, not by arrival.
+- The answer is `202` with the delivery as queued. It does not say whether the receiver
+  accepted it; read that from the history. The attempts start again at one.
+- A `Pending` or `Delivered` delivery is `409`, and so is the second of two requests for one
+  delivery, and every request while `Tracon:Webhooks:Enabled` is `false`. A disabled
+  subscription is `400`: turn it on first. A delivery that is not the named subscription's
+  is `404`.
+- [Retention](/concepts/retention/) removes delivered entries only, so a `Failed` or
+  `Dropped` delivery stays until its subscription is deleted.
+- When the job cannot be queued, the delivery gets its previous status back and the answer
+  is `500`. A process that stops between the two writes leaves the delivery `Pending` with
+  no job; the same window exists when an event is first published.
+- A redelivery that fails again does not count the delivery twice toward disabling the
+  subscription, unless another delivery's failure was counted in between.
+- There is no bulk redelivery: a receiver that just came back would get everything at once.
+- Each redelivery is written to the audit trail as `webhook.redelivered`, with the
+  subscription name and the delivery id, never the body.
 
 ## Read next
 
@@ -8696,7 +8730,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Stored definitions are versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 194 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 195 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -30292,6 +30326,11 @@ checks it:
   delivery; `SaveSubscriptionAsync` keeps it too, and reads do not report it. Reject
   `Guid.Empty`. Read and write the remembered delivery in the same atomic step as the counter,
   or two concurrent repeats both count.
+- **`TryReopenDeliveryAsync` is one conditional write.** It makes a `Failed` or `Dropped`
+  delivery of the given tenant `Pending`, changes nothing else, and answers `true` to exactly one
+  of several concurrent callers; any other status, another tenant's delivery and an unknown id
+  answer `false`. In SQL it is one `UPDATE` whose `WHERE` names the tenant and both statuses. A
+  store that reads the status and then writes it lets two requests each queue the delivery.
 
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
@@ -30951,7 +30990,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-194 operations across 153 paths. This page is the shape they all share; the groups in
+195 operations across 154 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -32213,7 +32252,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 194 management and OpenAI-compatible
+The generated HTTP reference contains 195 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -41531,7 +41570,8 @@ loopback even when `AllowInsecureHttp` is true.
 Subscriptions disable after 20 consecutive failures by default; each failed delivery
 counts once, however many attempts it took. Inspect delivery
 attempts and the final response or transport error, fix the receiver, then re-enable
-the subscription.
+the subscription. The events that did not arrive are still in the delivery history:
+[send each one again](/concepts/webhooks/#send-a-delivery-again).
 
 ### Retention preview shows nothing
 
@@ -42275,6 +42315,10 @@ An administrator adds a [webhook subscription](/concepts/webhooks/), edits it, a
 it on or off from its row. Turning it on or off saves the subscription as it is stored,
 with that one switch changed, so it also sets its failure count back to zero. The name of
 a stored subscription does not change, and a new one under a name that exists is refused.
+
+**Deliveries** on a row lists the latest 20 deliveries with their status, response code,
+attempt count and last error, and filters them by status. A `Failed` or `Dropped` delivery
+has a **Redeliver** button, which [sends the same delivery again](/concepts/webhooks/#send-a-delivery-again).
 
 ### Headers of a webhook or an MCP server
 

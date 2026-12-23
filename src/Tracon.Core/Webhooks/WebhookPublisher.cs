@@ -1,17 +1,8 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
-
-/// <summary>The source-generated JSON context for a webhook delivery job payload.</summary>
-/// <remarks>
-/// It is required for AOT compatibility. <c>Tracon.Core</c> does not use
-/// reflection-based serialization.
-/// </remarks>
-[JsonSerializable(typeof(string[]))]
-internal sealed partial class WebhookJobPayloadJsonContext : JsonSerializerContext;
 
 /// <summary>
 /// Publishes an event to its matching subscriptions. It creates the delivery record
@@ -94,37 +85,13 @@ internal sealed class WebhookPublisher(
                     CreatedAt = now,
                 };
 
-                await RetryStoreWriteAsync(
+                await WebhookDeliveryQueue.RetryWriteAsync(
                     async ct => { _ = await store.CreateDeliveryAsync(delivery, ct).ConfigureAwait(false); },
                     cancellationToken).ConfigureAwait(false);
 
-                // Delivery uses the same queue, not a separate one.
-                // The retry limit is the ladder length.
-                //
-                // Assign the payload. Otherwise, the field becomes `default(JsonElement)`
-                // with ValueKind Undefined. `JsonElementConverter.Write` cannot serialize it
-                // and throws InvalidOperationException, causing GET /api/jobs to return 500
-                // for the full job list. This was detected by running the sample application.
-                var jobPayload = JsonSerializer.SerializeToElement(
-                    new[] { deliveryId.ToString() },
-                    WebhookJobPayloadJsonContext.Default.StringArray);
-
-                var job = new JobRecord
-                {
-                    Id = TraconId.NewId(),
-                    TenantId = tenantId,
-                    HandlerKey = JobHandlerKeys.WebhookDelivery,
-                    TargetName = subscription.Name,
-                    Status = JobStatus.Pending,
-                    Payload = jobPayload,
-                    ScheduledFor = now,
-                    CreatedAt = now,
-                    MaxAttempts = Math.Max(1, options.RetryDelays.Count),
-                };
-
-                await RetryStoreWriteAsync(
-                    async ct => { await jobStore.EnqueueAsync(job, [deliveryId.ToString()], ct).ConfigureAwait(false); },
-                    cancellationToken).ConfigureAwait(false);
+                await WebhookDeliveryQueue
+                    .EnqueueAsync(jobStore, tenantId, subscription.Name, deliveryId, options, now, cancellationToken)
+                    .ConfigureAwait(false);
 
                 published++;
             }
@@ -139,26 +106,6 @@ internal sealed class WebhookPublisher(
             }
 
             return 0;
-        }
-    }
-
-    private const int MaxWriteAttempts = 3;
-
-    private static async ValueTask RetryStoreWriteAsync(
-        Func<CancellationToken, ValueTask> write,
-        CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await write(cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception exception) when (attempt < MaxWriteAttempts && OperationCancellation.IsFailure(exception, cancellationToken))
-            {
-                // Retry immediately for transient store glitches without blocking on a timer.
-            }
         }
     }
 

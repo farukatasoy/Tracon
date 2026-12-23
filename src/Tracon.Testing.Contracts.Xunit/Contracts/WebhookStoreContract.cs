@@ -812,6 +812,110 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         loaded.ConsecutiveFailures.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(WebhookDeliveryStatus.Failed)]
+    [InlineData(WebhookDeliveryStatus.Dropped)]
+    public async Task A_delivery_that_ended_without_success_is_reopened_as_pending(WebhookDeliveryStatus ended)
+    {
+        var delivery = await EndedDeliveryAsync(ended);
+
+        (await Store.TryReopenDeliveryAsync(Tenant, delivery.Id)).ShouldBeTrue();
+
+        // Only the status changes: the identifier and the payload are the recipient's, and the last attempt stays
+        // readable until the next one records its own.
+        (await Store.GetDeliveryAsync(delivery.Id)).ShouldBe(delivery with { Status = WebhookDeliveryStatus.Pending });
+
+        // Pending now, so a second call has nothing to reopen.
+        (await Store.TryReopenDeliveryAsync(Tenant, delivery.Id)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(WebhookDeliveryStatus.Pending)]
+    [InlineData(WebhookDeliveryStatus.Delivered)]
+    public async Task A_delivery_that_is_waiting_or_was_accepted_is_not_reopened(WebhookDeliveryStatus status)
+    {
+        var delivery = await EndedDeliveryAsync(status);
+
+        (await Store.TryReopenDeliveryAsync(Tenant, delivery.Id)).ShouldBeFalse();
+
+        (await Store.GetDeliveryAsync(delivery.Id)).ShouldBe(delivery);
+    }
+
+    [Fact]
+    public async Task A_delivery_is_reopened_only_for_its_own_tenant()
+    {
+        var delivery = await EndedDeliveryAsync(WebhookDeliveryStatus.Failed);
+
+        (await Store.TryReopenDeliveryAsync("another-tenant", delivery.Id)).ShouldBeFalse();
+        (await Store.TryReopenDeliveryAsync(Tenant, Guid.NewGuid())).ShouldBeFalse();
+
+        (await Store.GetDeliveryAsync(delivery.Id)).ShouldBe(delivery);
+
+        // The tenant's own other spelling names the same tenant.
+        (await Store.TryReopenDeliveryAsync("TEST", delivery.Id)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Concurrent_reopens_of_one_delivery_let_exactly_one_win()
+    {
+        // Each winner queues the delivery, so two winners send it twice. The writers start on threads of their own,
+        // released together, at a delivery of their own each round.
+        const int Writers = 8;
+        const int Rounds = 20;
+
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var delivery = await Store.CreateDeliveryAsync(Delivery(subscription.Id) with
+            {
+                Status = round % 2 == 0 ? WebhookDeliveryStatus.Failed : WebhookDeliveryStatus.Dropped,
+            });
+
+            var answers = SimultaneousCalls.Run(
+                Writers,
+                _ => Store.TryReopenDeliveryAsync(Tenant, delivery.Id).AsTask().GetAwaiter().GetResult());
+
+            answers.Count(answer => answer).ShouldBe(1, $"round {round}: the delivery was reopened by more than one call, or by none");
+            (await Store.GetDeliveryAsync(delivery.Id)).ShouldNotBeNull().Status.ShouldBe(WebhookDeliveryStatus.Pending, $"round {round}");
+        }
+    }
+
+    [Fact]
+    public async Task A_canceled_token_stops_a_reopen_and_leaves_the_delivery()
+    {
+        var delivery = await EndedDeliveryAsync(WebhookDeliveryStatus.Failed);
+        using var source = new CancellationTokenSource();
+        await source.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await Store.TryReopenDeliveryAsync(Tenant, delivery.Id, source.Token));
+
+        (await Store.GetDeliveryAsync(delivery.Id)).ShouldBe(delivery);
+    }
+
+    /// <summary>A delivery of a new subscription whose one attempt left it in <paramref name="status"/>.</summary>
+    private async Task<WebhookDelivery> EndedDeliveryAsync(WebhookDeliveryStatus status)
+    {
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var delivery = await Store.CreateDeliveryAsync(Delivery(subscription.Id));
+
+        if (status != WebhookDeliveryStatus.Pending)
+        {
+            await Store.RecordDeliveryResultAsync(new WebhookDeliveryResult
+            {
+                DeliveryId = delivery.Id,
+                Status = status,
+                Attempt = 5,
+                ResponseCode = status == WebhookDeliveryStatus.Delivered ? 204 : 500,
+                Error = status == WebhookDeliveryStatus.Delivered ? null : "HTTP 500",
+                RecordedAt = new DateTimeOffset(2026, 8, 3, 12, 5, 0, TimeSpan.Zero),
+            });
+        }
+
+        return (await Store.GetDeliveryAsync(delivery.Id)).ShouldNotBeNull();
+    }
+
     private static WebhookSubscription Subscription(
         string name = "orders",
         string url = "https://example.com/hook",

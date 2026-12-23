@@ -224,7 +224,7 @@ internal sealed class SqlWebhookStore : IWebhookStore
 
     /// <inheritdoc />
     [TenantAgnostic(
-        "The delivery id is generated only by the code that OPENS the delivery job and NEVER appears on the HTTP surface; the tenant is inherited from the subscription that produced the delivery.")]
+        "The delivery job reads the delivery whose id it carries, which carries its own tenant. An endpoint that takes the id from a caller compares the record's tenant and subscription with the caller's before it uses it.")]
     public async ValueTask<WebhookDelivery?> GetDeliveryAsync(
         Guid deliveryId,
         CancellationToken cancellationToken = default)
@@ -241,7 +241,7 @@ internal sealed class SqlWebhookStore : IWebhookStore
 
     /// <inheritdoc />
     [TenantAgnostic(
-        "Same rationale as GetDeliveryAsync: the delivery id comes from the job queue.")]
+        "The delivery id comes from the job queue, or from a redelivery that already matched the record against the caller's tenant.")]
     public async ValueTask RecordDeliveryResultAsync(
         WebhookDeliveryResult result,
         CancellationToken cancellationToken = default)
@@ -261,6 +261,26 @@ internal sealed class SqlWebhookStore : IWebhookStore
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> TryReopenDeliveryAsync(
+        string tenantId,
+        Guid deliveryId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+
+        // One conditional UPDATE: of two concurrent calls, the database lets only the first see the delivery ended.
+        return await _context.ExecuteStatementAsync(
+            _sql.ReopenWebhookDelivery,
+            command =>
+            {
+                DbHelpers.Add(command, "id", deliveryId);
+                DbHelpers.AddTenant(command, tenantId);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />

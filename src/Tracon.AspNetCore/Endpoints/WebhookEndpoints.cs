@@ -116,6 +116,27 @@ internal static class WebhookEndpoints
                 "rather than adding another. Filter with '?status=' to find failures. Paging " +
                 "is offset based — 'skip' defaults to 0, 'take' to 50, and 'take' is clamped to " +
                 "1..200 instead of being rejected. An unknown subscription name returns 404.");
+
+        builder.MapPost("/api/webhooks/{name}/deliveries/{id:guid}/redeliver", RedeliverAsync)
+            .RequireRole(roles.Admin)
+            .RequireApiKeyScope(ApiKeyScope.PlatformAdmin)
+            .WithName("TraconRedeliverWebhook")
+            .WithTags("Tracon", "Webhooks")
+            .WithSummary("Sends a failed or dropped delivery again.")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .WithDescription(
+                "The same delivery is made Pending and queued again: its id, sent in the " +
+                $"{WireIdentity.Of(builder.ServiceProvider).EffectiveHeaderPrefix}-Delivery header, and its body are " +
+                "unchanged, so a recipient that already processed it can ignore it. The address, headers and signing " +
+                "key are read and checked again at delivery time, and the signature carries the new time. The response " +
+                "is the delivery as queued, not its outcome; read that from the delivery history. Only a Failed or " +
+                "Dropped delivery can be sent again: 409 otherwise, also when another request reopened it first and " +
+                "when publishing is disabled on the server. A disabled subscription is 400, and a delivery that is not " +
+                "the named subscription's is 404. When the job cannot be queued, the delivery keeps the status it had " +
+                "and the answer is 500.");
     }
 
     private static async Task<Ok<IReadOnlyList<WebhookSubscription>>> ListAsync(
@@ -456,6 +477,141 @@ internal static class WebhookEndpoints
         return TypedResults.Ok(deliveries);
     }
 
+    private static async Task<Results<Accepted<WebhookDelivery>, ProblemHttpResult>> RedeliverAsync(
+        string name,
+        Guid id,
+        [FromServices] IWebhookStore store,
+        [FromServices] IJobStore jobStore,
+        [FromServices] ITenantContext tenants,
+        [FromServices] IOptionsMonitor<TraconWebhookOptions> webhookOptions,
+        [FromServices] IAuditLog auditLog,
+        [FromServices] IAuditActorResolver actorResolver,
+        [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] TimeProvider? timeProvider,
+        [FromServices] TraconMetrics metrics,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = tenants.TenantId;
+        var subscription = await store.GetSubscriptionAsync(tenantId, name, cancellationToken).ConfigureAwait(false);
+
+        if (subscription is null)
+        {
+            return NotFound(name);
+        }
+
+        var delivery = await store.GetDeliveryAsync(id, cancellationToken).ConfigureAwait(false);
+
+        // GetDeliveryAsync takes no tenant, so the record is matched against both the caller's tenant and the
+        // subscription it named. Another tenant's delivery answers exactly as a missing one.
+        if (delivery is null
+            || delivery.SubscriptionId != subscription.Id
+            || !string.Equals(delivery.TenantId, AmbientTenantScope.Normalize(tenantId), StringComparison.Ordinal))
+        {
+            return TypedResults.Problem(
+                title: "Delivery not found",
+                detail: $"Subscription '{name}' has no delivery '{id}'.",
+                statusCode: StatusCodes.Status404NotFound);
+        }
+
+        var options = webhookOptions.CurrentValue;
+
+        if (!options.Enabled)
+        {
+            return NotRedeliverable("Event publishing is disabled on this server ('Tracon:Webhooks:Enabled').");
+        }
+
+        if (!subscription.Enabled)
+        {
+            return Invalid($"Subscription '{name}' is disabled; enable it first.");
+        }
+
+        if (delivery.Status is not (WebhookDeliveryStatus.Failed or WebhookDeliveryStatus.Dropped))
+        {
+            return NotRedeliverable($"Delivery '{id}' is {delivery.Status}; only a Failed or Dropped delivery can be sent again.");
+        }
+
+        // From here on nothing takes the request token: a caller that leaves after the row is reopened would otherwise
+        // leave a Pending delivery that no job sends, and that cannot be asked for again.
+        if (!await store.TryReopenDeliveryAsync(tenantId, id, CancellationToken.None).ConfigureAwait(false))
+        {
+            return NotRedeliverable($"Delivery '{id}' is no longer Failed or Dropped; it may already have been sent again.");
+        }
+
+        var logger = loggerFactory.CreateLogger("Tracon.WebhookEndpoints");
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+
+        try
+        {
+            await WebhookDeliveryQueue
+                .EnqueueAsync(jobStore, delivery.TenantId, subscription.Name, id, options, now, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            logger.LogError(exception, "Could not queue webhook delivery {DeliveryId} again.", id);
+
+            return await PutBackAsync(store, delivery, now, logger).ConfigureAwait(false);
+        }
+
+        await AuditRecorder.WriteAsync(
+            auditLog,
+            actorResolver,
+            logger,
+            metrics,
+            tenantId,
+            action: "webhook.redelivered",
+            entity: $"webhook:{name}",
+            before: null,
+            after: DescribeRedelivery(name, id),
+            CancellationToken.None).ConfigureAwait(false);
+
+        return TypedResults.Accepted((string?)null, delivery with { Status = WebhookDeliveryStatus.Pending });
+    }
+
+    /// <summary>
+    /// Gives a reopened delivery that could not be queued the result it had, so that it is not left Pending with no
+    /// job to send it.
+    /// </summary>
+    private static async ValueTask<ProblemHttpResult> PutBackAsync(
+        IWebhookStore store,
+        WebhookDelivery previous,
+        DateTimeOffset now,
+        ILogger logger)
+    {
+        var result = new WebhookDeliveryResult
+        {
+            DeliveryId = previous.Id,
+            Status = previous.Status,
+            Attempt = previous.Attempt,
+            ResponseCode = previous.ResponseCode,
+            Error = previous.Error,
+            RecordedAt = now,
+        };
+        var detail = $"The delivery could not be queued; it is {previous.Status} again. Try again later.";
+
+        try
+        {
+            await WebhookDeliveryQueue
+                .RetryWriteAsync(ct => store.RecordDeliveryResultAsync(result, ct), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            logger.LogError(
+                exception,
+                "Could not put webhook delivery {DeliveryId} back to {Status}; it stays Pending.",
+                previous.Id,
+                previous.Status);
+
+            detail = "The delivery could not be queued, and its previous status could not be restored; it may stay Pending.";
+        }
+
+        return TypedResults.Problem(
+            title: "Delivery not queued",
+            detail: detail,
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
+
     private static async ValueTask<bool> PublishTestAsync(
         IWebhookPublisher publisher,
         IWebhookStore store,
@@ -561,6 +717,28 @@ internal static class WebhookEndpoints
 
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    /// <summary>Summarizes a redelivery for the audit trail: which delivery of which subscription, never the payload.</summary>
+    private static string DescribeRedelivery(string name, Guid deliveryId)
+    {
+        using var buffer = new MemoryStream();
+
+        using (var writer = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", name);
+            writer.WriteString("deliveryId", deliveryId);
+            writer.WriteEndObject();
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static ProblemHttpResult NotRedeliverable(string detail)
+        => TypedResults.Problem(
+            title: "Delivery cannot be redelivered",
+            detail: detail,
+            statusCode: StatusCodes.Status409Conflict);
 
     private static ProblemHttpResult NotFound(string name)
         => TypedResults.Problem(
