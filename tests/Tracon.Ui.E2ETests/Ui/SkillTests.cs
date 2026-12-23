@@ -204,7 +204,9 @@ public sealed class SkillTests(BrowserFixture browsers)
         await expires.FillAsync(ahead.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture));
         await grant.ClickAsync();
 
-        await Expect(session.Page.Locator("tr").Filter(new() { HasText = PinSkill })).ToBeVisibleAsync();
+        // The skill list above has a row with the same name; only the row of a stored grant can be revoked.
+        await Expect(session.Page.Locator("tr").Filter(new() { HasText = PinSkill })
+            .GetByRole(AriaRole.Button, new() { Name = "Revoke", Exact = true })).ToBeVisibleAsync();
         var grants = await api.GetFromJsonAsync<JsonElement>("api/skill-script-grants");
         grants.GetArrayLength().ShouldBe(1);
         grants[0].GetProperty("expiresAt").GetDateTimeOffset().LocalDateTime.ShouldBe(ahead);
