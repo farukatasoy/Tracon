@@ -236,6 +236,36 @@ describe('MCP resources', () => {
   });
 });
 
+describe('a half-filled resource row', () => {
+  it('holds Save back until it has a server and a URI', async () => {
+    open({});
+    await loaded();
+
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', false));
+    await user.click(screen.getByTestId('add-mcp-resource'));
+    expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', true);
+
+    await user.type(screen.getByTestId('mcp-resource-server-0'), 'wiki');
+    expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', true);
+    expect(screen.getByTestId('mcp-resource-uri-0').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('A resource needs both a server and a URI.')).toBeTruthy();
+
+    await user.type(screen.getByTestId('mcp-resource-uri-0'), 'file:///a.md');
+    expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', false);
+    expect(screen.queryByText('A resource needs both a server and a URI.')).toBeNull();
+  });
+
+  it('does not hold back a stored row nobody changed', async () => {
+    open({ mcpResourceUris: ['wiki:'] });
+    await loaded();
+
+    await waitFor(() => expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', false));
+    expect(screen.queryByText('A resource needs both a server and a URI.')).toBeNull();
+  });
+});
+
 describe('the parameter rows of the agent', () => {
   it('hold Save back for an empty or a repeated name', async () => {
     open({});

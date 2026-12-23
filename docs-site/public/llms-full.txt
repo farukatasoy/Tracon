@@ -41816,7 +41816,8 @@ until the definition has one of them:
 - **Shared instructions block.** A list of the stored agents that use no block of their own
   ([Shared instructions blocks](/concepts/agents/#shared-instructions-blocks)).
 - **MCP resources.** A server and a resource URI per row, the URI picked from what the server
-  publishes. When the server does not answer, you type the URI.
+  publishes. When the server does not answer, you type the URI. Save waits while a row you added
+  or changed lacks one of the two.
 - **Additional provider settings.** A JSON object. Save, Validate and Retry wait while the
   text is not one. A key the provider does not read is refused when the agent is saved, and
   the message lists the keys it does.

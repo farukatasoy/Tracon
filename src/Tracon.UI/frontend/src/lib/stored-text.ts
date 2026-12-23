@@ -12,3 +12,11 @@ export function orNull(text: string): string | null {
 export function keepStored(text: string, stored: string | null | undefined): string | null {
   return text === (stored ?? '') ? (stored ?? null) : orNull(text);
 }
+
+/**
+ * The same rule for a value the server requires, such as a name: as stored while untouched,
+ * trimmed once changed.
+ */
+export function trimUnlessStored(text: string, stored: string | undefined): string {
+  return text === stored ? text : text.trim();
+}

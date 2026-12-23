@@ -136,6 +136,7 @@ export const trAgents: Pick<Messages, keyof typeof enAgents> = {
   "agentEditor.addMcpResource": "Kaynak ekle",
   "agentEditor.removeMcpResource": "Kaynağı kaldır",
   "agentEditor.mcpResourcesUnlisted": "Bir sunucu kaynaklarını listelemedi. URI'yi yazın.",
+  "agentEditor.mcpResourceIncomplete": "Kaynak için hem sunucu hem URI gerekir.",
   "agentEditor.mcpSkillChoose": "Bir skill seçin",
   "agentEditor.pinMcpSkill": "Güncel sürümü sabitle",
   "agentEditor.mcpSkillNoDigest": "Sunucu bu skill için digest bildirmiyor; bu yüzden hiç yüklenmez.",

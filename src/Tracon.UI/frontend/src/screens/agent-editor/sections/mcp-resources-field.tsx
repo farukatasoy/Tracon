@@ -4,7 +4,7 @@ import { client, unwrap } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 import { Button, Select, TextInput } from '../../../components/ui';
 import type { McpServerDefinition } from '../../../lib/server-types';
-import type { McpResourceRow } from '../advanced-fields';
+import { isIncompleteResource, type McpResourceRow } from '../advanced-fields';
 import type { FormState } from '../model';
 
 type ListedResource = { uri: string; name: string };
@@ -62,55 +62,68 @@ export function McpResourcesField({
         </datalist>
         {form.mcpResources.map((row, index) => {
           const listed = listOf(row.server);
+          const incomplete = isIncompleteResource(row);
+          const serverMissing = incomplete && row.server.trim().length === 0 ? true : undefined;
+          const uriMissing = incomplete && row.uri.trim().length === 0 ? true : undefined;
 
           return (
-            <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <TextInput
-                className="sm:w-40"
-                value={row.server}
-                list="mcp-resource-servers"
-                aria-label={t('agentEditor.mcpResourceServer')}
-                placeholder={t('agentEditor.mcpResourceServer')}
-                data-testid={`mcp-resource-server-${index}`}
-                onChange={(event) => change(index, { server: event.target.value })}
-              />
-              <div className="min-w-0 flex-1">
-                {listed === null ? (
-                  <TextInput
-                    value={row.uri}
-                    aria-label={t('agentEditor.mcpResourceUri')}
-                    placeholder={t('agentEditor.mcpResourceUri')}
-                    data-testid={`mcp-resource-uri-${index}`}
-                    onChange={(event) => change(index, { uri: event.target.value })}
-                  />
-                ) : (
-                  <Select
-                    ariaLabel={t('agentEditor.mcpResourceUri')}
-                    testId={`mcp-resource-uri-${index}`}
-                    value={row.uri}
-                    onChange={(uri) => change(index, { uri })}
-                  >
-                    <option value="">{t('agentEditor.mcpResourceChoose')}</option>
-                    {/* A stored URI the server no longer lists stays a choice, so a save keeps it. */}
-                    {row.uri.length > 0 && !listed.some((resource) => resource.uri === row.uri) && (
-                      <option value={row.uri}>{row.uri}</option>
-                    )}
-                    {listed.map((resource) => (
-                      <option key={resource.uri} value={resource.uri}>
-                        {resource.name} - {resource.uri}
-                      </option>
-                    ))}
-                  </Select>
-                )}
+            <div key={index} className="flex flex-col gap-1">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <TextInput
+                  className="sm:w-40"
+                  value={row.server}
+                  list="mcp-resource-servers"
+                  aria-label={t('agentEditor.mcpResourceServer')}
+                  aria-invalid={serverMissing}
+                  placeholder={t('agentEditor.mcpResourceServer')}
+                  data-testid={`mcp-resource-server-${index}`}
+                  onChange={(event) => change(index, { server: event.target.value })}
+                />
+                <div className="min-w-0 flex-1">
+                  {listed === null ? (
+                    <TextInput
+                      value={row.uri}
+                      aria-label={t('agentEditor.mcpResourceUri')}
+                      aria-invalid={uriMissing}
+                      placeholder={t('agentEditor.mcpResourceUri')}
+                      data-testid={`mcp-resource-uri-${index}`}
+                      onChange={(event) => change(index, { uri: event.target.value })}
+                    />
+                  ) : (
+                    <Select
+                      ariaLabel={t('agentEditor.mcpResourceUri')}
+                      aria-invalid={uriMissing}
+                      testId={`mcp-resource-uri-${index}`}
+                      value={row.uri}
+                      onChange={(uri) => change(index, { uri })}
+                    >
+                      <option value="">{t('agentEditor.mcpResourceChoose')}</option>
+                      {/* A stored URI the server no longer lists stays a choice, so a save keeps it. */}
+                      {row.uri.length > 0 && !listed.some((resource) => resource.uri === row.uri) && (
+                        <option value={row.uri}>{row.uri}</option>
+                      )}
+                      {listed.map((resource) => (
+                        <option key={resource.uri} value={resource.uri}>
+                          {resource.name} - {resource.uri}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  tone="ghost"
+                  testId={`remove-mcp-resource-${index}`}
+                  onClick={() => setForm({ ...form, mcpResources: form.mcpResources.filter((_, position) => position !== index) })}
+                >
+                  {t('agentEditor.removeMcpResource')}
+                </Button>
               </div>
-              <Button
-                type="button"
-                tone="ghost"
-                testId={`remove-mcp-resource-${index}`}
-                onClick={() => setForm({ ...form, mcpResources: form.mcpResources.filter((_, position) => position !== index) })}
-              >
-                {t('agentEditor.removeMcpResource')}
-              </Button>
+            {incomplete && (
+              <p role="alert" className="text-xs text-danger">
+                {t('agentEditor.mcpResourceIncomplete')}
+              </p>
+            )}
             </div>
           );
         })}

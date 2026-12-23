@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentDefinition } from '../../lib/server-types';
 import { enAgents } from '../../locales/en/agents';
 import { trAgents } from '../../locales/tr/agents';
-import { uneditedSettings } from './advanced-fields';
+import { isIncompleteResource, uneditedSettings } from './advanced-fields';
 import { emptyForm, fromDefinition, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, withModes } from './model';
 
 describe('withDefaultProvider', () => {
@@ -661,5 +661,97 @@ describe('settings the screen does not edit', () => {
       'compaction.summarizationModel.temperature',
       'workspace.readOnly',
     ]);
+  });
+});
+
+// One changed row must not rewrite the rows beside it: each field goes back as stored unless it was changed.
+describe('a change leaves the other stored values alone', () => {
+  const stored = {
+    name: 'spaced ',
+    instructions: 'Be brief.',
+    instructionsByCulture: { tr: ' Selamla. ', 'en-GB': '' },
+    model: {
+      provider: ' openai',
+      model: 'configured-model ',
+      fallbacks: [{ provider: '', model: ' kept ' }, { provider: 'anthropic ', model: 'claude' }],
+      responseFormat: { kind: 'JsonSchema', schema: { type: 'object' }, schemaName: ' answer ', schemaDescription: ' d ' },
+    },
+    toolNames: [],
+    skillNames: [],
+    callableAgents: [],
+    mcpSkills: [{ server: 'docs ', name: ' handbook', contentSha256: '' }],
+    mcpResourceUris: ['docs :file:///a.md'],
+  } as unknown as AgentDefinition;
+  const form = () => fromDefinition(stored);
+
+  it('keeps name, provider and model as stored until they are changed', () => {
+    const request = toRequest(form());
+
+    expect(request.name).toBe('spaced ');
+    expect(request.model.provider).toBe(' openai');
+    expect(request.model.model).toBe('configured-model ');
+    expect(toRequest({ ...form(), model: ' other ' }).model.model).toBe('other');
+    expect(toRequest({ ...form(), model: ' other ' }).model.provider).toBe(' openai');
+  });
+
+  it('keeps the other culture texts when one is changed', () => {
+    const loaded = form();
+    const rows = [...loaded.instructionsByCulture, { culture: ' de ', text: ' Hallo. ' }];
+
+    expect(toRequest({ ...loaded, instructionsByCulture: rows }).instructionsByCulture)
+      .toStrictEqual({ tr: ' Selamla. ', 'en-GB': '', de: 'Hallo.' });
+  });
+
+  it('keeps the schema name and description when another box of the format is changed', () => {
+    const request = toRequest({ ...form(), responseFormatSchema: '{"type":"string"}' });
+
+    expect(request.model.responseFormat?.schemaName).toBe(' answer ');
+    expect(request.model.responseFormat?.schemaDescription).toBe(' d ');
+    expect(toRequest({ ...form(), responseFormatSchemaName: ' reply ' }).model.responseFormat?.schemaName).toBe('reply');
+  });
+
+  it('keeps a stored fallback row and drops only a half-filled one added here', () => {
+    const loaded = form();
+    const rows = [...loaded.fallbacks, { provider: 'openai', model: '' }];
+
+    expect(toRequest({ ...loaded, fallbacks: rows }).model.fallbacks).toStrictEqual(stored.model.fallbacks);
+  });
+
+  it('keeps a stored remote skill row when another is added', () => {
+    const loaded = form();
+    const rows = [...loaded.mcpSkills, { server: ' wiki ', name: ' page ', contentSha256: '' }];
+
+    expect(toRequest({ ...loaded, mcpSkills: rows }).mcpSkills).toStrictEqual([
+      stored.mcpSkills![0],
+      { server: 'wiki', name: 'page', contentSha256: null },
+    ]);
+  });
+
+  it('keeps the part of a resource that was not changed', () => {
+    const loaded = form();
+    const rows = [{ ...loaded.mcpResources[0]!, uri: ' file:///b.md ' }];
+
+    expect(toRequest({ ...loaded, mcpResources: rows }).mcpResourceUris).toStrictEqual(['docs :file:///b.md']);
+  });
+});
+
+describe('a half-filled MCP resource row', () => {
+  it('is faulted unless it is a stored row nobody changed', () => {
+    const stored = fromDefinition({
+      name: 'a',
+      model: { provider: 'p', model: 'm' },
+      toolNames: [],
+      skillNames: [],
+      callableAgents: [],
+      mcpResourceUris: ['wiki:', 'no-separator', 'wiki:file:///a.md'],
+    } as unknown as AgentDefinition).mcpResources;
+
+    expect(stored.map(isIncompleteResource)).toStrictEqual([false, false, false]);
+    expect(isIncompleteResource({ ...stored[2]!, uri: '' })).toBe(true);
+    expect(isIncompleteResource({ ...stored[0]!, server: 'other' })).toBe(true);
+    expect(isIncompleteResource({ server: 'wiki', uri: '  ', source: null })).toBe(true);
+    expect(isIncompleteResource({ server: '', uri: 'file:///a.md', source: null })).toBe(true);
+    expect(isIncompleteResource({ server: '', uri: '', source: null })).toBe(true);
+    expect(isIncompleteResource({ server: 'wiki', uri: 'file:///a.md', source: null })).toBe(false);
   });
 });

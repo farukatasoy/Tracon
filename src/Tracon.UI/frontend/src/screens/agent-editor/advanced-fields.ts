@@ -6,6 +6,7 @@ import type {
   ResponseCacheSettings,
 } from '@tracon/client';
 import { hasParameterNameProblems } from '../../lib/parameters';
+import { trimUnlessStored } from '../../lib/stored-text';
 import { parseTimeout, timeoutText, timeoutValue } from '../../lib/workflow-steps';
 import type { FormState } from './model';
 
@@ -36,19 +37,38 @@ export function fromMcpResource(reference: string): McpResourceRow {
   return { ...splitReference(reference), source: reference };
 }
 
-/** A row nobody filled in is left out; a half-filled one goes to the server, which refuses it. */
+/** The stored string of a row nobody changed, else `null`. */
+function unchangedReference(row: McpResourceRow): string | null {
+  if (row.source === null) {
+    return null;
+  }
+
+  const stored = splitReference(row.source);
+
+  return stored.server === row.server && stored.uri === row.uri ? row.source : null;
+}
+
+/**
+ * True for a new or changed row with no server or no URI. The row shows an error and Save waits for it:
+ * the server does not check the form of a reference when it saves, so it would store one that reads
+ * nothing. A stored row nobody changed is not faulted.
+ */
+export function isIncompleteResource(row: McpResourceRow): boolean {
+  return unchangedReference(row) === null && (row.server.trim().length === 0 || row.uri.trim().length === 0);
+}
+
+/** A row nobody filled in is left out; the part of a changed row that was not touched stays as stored. */
 export function toMcpResourceUris(rows: readonly McpResourceRow[]): string[] {
   return rows.flatMap((row) => {
-    if (row.source !== null) {
-      const stored = splitReference(row.source);
+    const unchanged = unchangedReference(row);
 
-      if (stored.server === row.server && stored.uri === row.uri) {
-        return [row.source];
-      }
+    if (unchanged !== null) {
+      return [unchanged];
     }
 
-    const server = row.server.trim();
-    const uri = row.uri.trim();
+    const stored = row.source === null ? undefined : splitReference(row.source);
+    const server = trimUnlessStored(row.server, stored?.server);
+    const uri = trimUnlessStored(row.uri, stored?.uri);
 
     return server.length === 0 && uri.length === 0 ? [] : [`${server}:${uri}`];
   });
@@ -222,6 +242,7 @@ export function hasInvalidAdvancedFields(form: FormState): boolean {
 
   return (
     hasParameterNameProblems(form.parameters) ||
+    form.mcpResources.some(isIncompleteResource) ||
     !parseProviderSettings(form.providerSettings).ok ||
     (form.responseCache?.enabled === true && lifetimeChanged && !lifetimeValid(form.responseCacheLifetime)) ||
     metadataProblems(form.metadata, form.stored?.metadata).some((problem) => problem !== null)

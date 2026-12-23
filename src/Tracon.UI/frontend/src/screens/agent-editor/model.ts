@@ -17,7 +17,7 @@ import type {
 // The definition READ back from the server, not the generated shape: the
 // generated one marks fields optional that a response always carries.
 import type { AgentDefinition, CallableAgentReference } from '../../lib/server-types';
-import { keepStored } from '../../lib/stored-text';
+import { keepStored, trimUnlessStored } from '../../lib/stored-text';
 import { timeoutText } from '../../lib/workflow-steps';
 import {
   fromMcpResource,
@@ -341,9 +341,8 @@ function toResponseFormat(form: FormState): AgentResponseFormat | null {
     // Invalid JSON is left out here; the schema textbox shows its own error
     // and the save/validate buttons are disabled until it parses.
     schema: isValidJson(form.responseFormatSchema) ? JSON.parse(form.responseFormatSchema) : undefined,
-    schemaName: form.responseFormatSchemaName.trim().length > 0 ? form.responseFormatSchemaName.trim() : null,
-    schemaDescription:
-      form.responseFormatSchemaDescription.trim().length > 0 ? form.responseFormatSchemaDescription.trim() : null,
+    schemaName: keepStored(form.responseFormatSchemaName, stored?.schemaName),
+    schemaDescription: keepStored(form.responseFormatSchemaDescription, stored?.schemaDescription),
   };
 }
 
@@ -364,14 +363,31 @@ function responseSchemaText(format: AgentResponseFormat | null | undefined): str
 }
 
 /**
- * The remote skills to send. Only a row with nothing in it is dropped: a half-filled row goes to the server,
- * which refuses it with a message, instead of disappearing without a word.
+ * The remote skills to send. A row that is as stored goes back as stored. Of the others, only a row with
+ * nothing in it is dropped: a half-filled row goes to the server, which refuses it with a message, instead
+ * of disappearing without a word.
  */
-function toMcpSkills(rows: McpSkillRow[]): McpSkillReference[] {
-  return rows
-    .map((row) => ({ server: row.server.trim(), name: row.name.trim(), contentSha256: row.contentSha256.trim() }))
-    .filter((row) => row.server.length > 0 || row.name.length > 0 || row.contentSha256.length > 0)
-    .map((row) => ({ ...row, contentSha256: row.contentSha256.length > 0 ? row.contentSha256 : null }));
+function toMcpSkills(rows: McpSkillRow[], stored: McpSkillReference[] | null | undefined): McpSkillReference[] {
+  return rows.flatMap((row) => {
+    const unchanged = stored?.find(
+      (reference) =>
+        reference.server === row.server &&
+        reference.name === row.name &&
+        (reference.contentSha256 ?? '') === row.contentSha256,
+    );
+
+    if (unchanged !== undefined) {
+      return [unchanged];
+    }
+
+    const server = row.server.trim();
+    const name = row.name.trim();
+    const contentSha256 = row.contentSha256.trim();
+
+    return server.length === 0 && name.length === 0 && contentSha256.length === 0
+      ? []
+      : [{ server, name, contentSha256: contentSha256.length > 0 ? contentSha256 : null }];
+  });
 }
 
 export function fromMcpSkills(references: McpSkillReference[] | null | undefined): McpSkillRow[] {
@@ -383,9 +399,10 @@ export function fromMcpSkills(references: McpSkillReference[] | null | undefined
 }
 
 export function toRequest(form: FormState): AgentDefinitionRequest {
+  const storedFallbacks = form.stored?.model.fallbacks;
   const model: ModelBinding = {
-    provider: form.provider.trim(),
-    model: form.model.trim(),
+    provider: trimUnlessStored(form.provider, form.stored?.model.provider),
+    model: trimUnlessStored(form.model, form.stored?.model.model),
     temperature: toNumber(form.temperature),
     maxOutputTokens: toNumber(form.maxOutputTokens),
     topP: toNumber(form.topP),
@@ -404,15 +421,18 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
       terminateOnUnknownCalls: fromTriState(form.toolLoopTerminateOnUnknownCalls),
     },
     responseFormat: toResponseFormat(form),
+    // A stored row stays; a row added or changed here needs both ends.
     fallbacks: form.fallbacks.filter(
-      (fallback) => fallback.provider.trim().length > 0 && fallback.model.trim().length > 0,
+      (fallback) =>
+        storedFallbacks?.includes(fallback) === true ||
+        (fallback.provider.trim().length > 0 && fallback.model.trim().length > 0),
     ),
     providerSettings: toProviderSettings(form.providerSettings, form.stored?.model.providerSettings),
     responseCache: toResponseCache(form),
   };
 
   return {
-    name: form.name.trim(),
+    name: trimUnlessStored(form.name, form.stored?.name),
     displayName: keepStored(form.displayName, form.stored?.displayName),
     description: keepStored(form.description, form.stored?.description),
     instructions: keepStored(form.instructions, form.stored?.instructions),
@@ -420,7 +440,7 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     model,
     toolNames: form.toolNames,
     skillNames: form.skillNames,
-    mcpSkills: toMcpSkills(form.mcpSkills),
+    mcpSkills: toMcpSkills(form.mcpSkills, form.stored?.mcpSkills),
     skills: anySettingOn(form.skills) ? form.skills : null,
     workspace: anySettingOn(form.workspace) ? form.workspace : null,
     extensionNames: form.extensionNames,
@@ -605,8 +625,9 @@ function cultureRows(byCulture: Record<string, string> | null | undefined): Cult
 }
 
 /**
- * The map as stored while no row was changed. A changed list drops rows with an empty culture code or
- * empty text, and a later row wins on a duplicate code.
+ * The map as stored while no row was changed. Otherwise an entry that is as stored stays so; a new or
+ * changed row is trimmed, dropped when its culture code or text is empty, and wins over an earlier row
+ * with the same code.
  */
 function toInstructionsByCulture(
   rows: CultureInstructions[],
@@ -623,15 +644,18 @@ function toInstructionsByCulture(
     return stored;
   }
 
-  const entries = rows
-    .map((row) => ({ culture: row.culture.trim(), text: row.text.trim() }))
-    .filter((row) => row.culture.length > 0 && row.text.length > 0);
+  const entries = rows.flatMap((row): [string, string][] => {
+    if (stored !== undefined && stored !== null && Object.hasOwn(stored, row.culture) && stored[row.culture] === row.text) {
+      return [[row.culture, row.text]];
+    }
 
-  if (entries.length === 0) {
-    return null;
-  }
+    const culture = row.culture.trim();
+    const text = row.text.trim();
 
-  return Object.fromEntries(entries.map((row) => [row.culture, row.text]));
+    return culture.length > 0 && text.length > 0 ? [[culture, text]] : [];
+  });
+
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
 }
 
 /**

@@ -131,6 +131,7 @@ export const enAgents = {
   "agentEditor.addMcpResource": 'Add resource',
   "agentEditor.removeMcpResource": 'Remove resource',
   "agentEditor.mcpResourcesUnlisted": 'A server did not list its resources. Type the URI.',
+  "agentEditor.mcpResourceIncomplete": 'A resource needs both a server and a URI.',
   "agentEditor.mcpSkillChoose": 'Choose a skill',
   "agentEditor.pinMcpSkill": 'Pin current version',
   "agentEditor.mcpSkillNoDigest": 'The server declares no digest for this skill, so it is never loaded.',

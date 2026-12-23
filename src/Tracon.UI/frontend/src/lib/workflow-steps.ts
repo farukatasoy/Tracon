@@ -1,5 +1,6 @@
 import type { WorkflowHandoff, WorkflowNodeReference } from '@tracon/client';
 import type { WorkflowDefinition, WorkflowKind } from './server-types';
+import { keepStored } from './stored-text';
 
 /**
  * The chain of a `Sequential` workflow - and the participant list of every other
@@ -321,21 +322,26 @@ export interface HandoffEdge {
   from: string;
   to: string;
   reason: string;
+  /** The reason as the server stored it; absent for a row added here, or when it stored none. */
+  storedReason?: string;
 }
 
 /** The edges a definition stores. A definition saved before the field existed has none. */
 export function handoffsOf(definition: Pick<WorkflowDefinition, 'handoffs'>): HandoffEdge[] {
-  return (definition.handoffs ?? []).map((edge) => ({ from: edge.from, to: edge.to, reason: edge.reason ?? '' }));
+  return (definition.handoffs ?? []).map(({ from, to, reason }) =>
+    reason === null || reason === undefined ? { from, to, reason: '' } : { from, to, reason, storedReason: reason },
+  );
 }
 
 /**
  * The edges of a save request. Only a `Handoff` workflow has any, so the other patterns send `null`
  * (the server refuses a field the pattern does not use). An edge with no reason sends
- * `null`, so the target agent's own description is what the model reads.
+ * `null`, so the target agent's own description is what the model reads. A reason nobody changed
+ * goes back as stored; a changed one is trimmed.
  */
 export function handoffsBody(kind: WorkflowKind, edges: readonly HandoffEdge[]): WorkflowHandoff[] | null {
   return kind === 'Handoff'
-    ? edges.map((edge) => ({ from: edge.from, to: edge.to, reason: edge.reason.trim().length === 0 ? null : edge.reason.trim() }))
+    ? edges.map((edge) => ({ from: edge.from, to: edge.to, reason: keepStored(edge.reason, edge.storedReason) }))
     : null;
 }
 

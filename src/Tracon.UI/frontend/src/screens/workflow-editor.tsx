@@ -259,7 +259,8 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
 
       return unwrap(
         client.PUT('/api/workflows/{name}', {
-          params: { path: { name: draft.name.trim() } },
+          // An existing workflow is saved under its own name, never a trimmed copy of it.
+          params: { path: { name: editing ? (name as string) : draft.name.trim() } },
           body,
         }),
       ) as Promise<WorkflowDefinition>;

@@ -233,9 +233,12 @@ const awkwardAgentRequest: Complete<AgentDefinitionRequest> = {
   instructionsByCulture: { 'en-GB': '  Keep it short.  ' },
   model: {
     ...agentRequest.model,
+    provider: ' anthropic',
+    model: 'claude ',
     providerSettings: { 'anthropic.thinking': { budget: 1024, include: [true, null, 'x'] } },
     responseCache: { enabled: false, lifetime: '1.02:03:04.5000000' },
   },
+  mcpSkills: [{ server: 'docs ', name: ' refund-policy', contentSha256: '' }],
   mcpResourceUris: ['docs:file:///handbook.md', 'no-separator', 'docs:'],
   metadata: { text: 'a', count: 3, nested: { list: [1, null] }, flag: false, nothing: null, digits: '7' } as never,
   parameters: [
@@ -365,7 +368,10 @@ const ROUND_TRIPS: RoundTrip[] = [
     managerAgentName: null,
     maxIterations: null,
     handoffInstructions: '  Hand off when unsure.\n',
-    handoffs: [],
+    handoffs: [
+      { from: 'drafter', to: 'reviewer', reason: '  Pass it on.\n' },
+      { from: 'reviewer', to: 'drafter', reason: '' },
+    ],
     maxHandoffs: null,
     maxStalls: null,
     maxResets: null,
