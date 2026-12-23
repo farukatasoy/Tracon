@@ -1,6 +1,6 @@
 ---
 title: Embedding into a host application
-description: Bind Tracon's seven embedding points to your own identity, authorization, eventing, storage, and approval presentation, and read the identity a tool body sees.
+description: Bind Tracon's seven embedding points to your identity, authorization, eventing, storage, and approval presentation, and see a tool body's identity.
 ---
 
 `AddTracon()` plus `MapTracon()` is a complete, working setup on its own;

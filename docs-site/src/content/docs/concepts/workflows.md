@@ -1,6 +1,6 @@
 ---
 title: Workflows
-description: Five multi-agent patterns, function nodes, graphs built in code, queued runs, version history, checkpoints, recovery, and asking a human mid-execution.
+description: Five multi-agent patterns, function nodes, graphs built in code, queued runs, version history, checkpoints, recovery, and human input.
 sidebar:
   order: 6
 ---
@@ -381,7 +381,7 @@ curl -sS -X PUT http://localhost:5081/tracon/api/workflows/narrated \
   `agentNames` cannot.
 
 The console lists a workflow's versions, compares two of them and rolls back; its chain
-editor pins an agent step (see [the console](/ui/#workflows)). It saves a pinned chain in
+editor pins an agent step (see [the console](/guides/console-editors/#workflow-editor)). It saves a pinned chain in
 the `nodes` form, so pinning the first step of a chain stored as `agentNames` changes the
 stored form. A different form is a different graph, and a run that waits keeps resuming
 the version it recorded.

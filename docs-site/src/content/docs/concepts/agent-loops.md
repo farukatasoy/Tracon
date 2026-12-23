@@ -1,6 +1,6 @@
 ---
 title: Run an agent until the work is done
-description: Re-invoke an agent until a declared stop criterion is met, with every iteration recorded in the run and a reviewer agent or your own criterion.
+description: Re-invoke an agent until a declared stop criterion is met, with each iteration recorded, and a reviewer agent or your own criterion.
 sidebar:
   order: 3
 ---
@@ -270,7 +270,7 @@ built-in kinds first, then the kinds registered in code, each with its
 description. It also returns the judge model an `aiJudge` criterion calls
 (`provider` and `model` only), or `null` when the host bound none. Listing runs
 no factory. It needs the Reader role and, for an API key, the `AgentsRead` scope.
-The [console](/ui/#agents) builds its Loop panel from this list.
+The [console](/guides/console-editors/#the-loop-panel) builds its Loop panel from this list.
 
 `POST /api/agents/validate` reports every loop problem at once, each with its
 own code and the path of the field. Saving a definition with a loop problem

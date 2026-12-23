@@ -131,6 +131,7 @@ export const sidebar = [
       { label: 'Troubleshooting', slug: 'troubleshooting' },
       { label: 'Build diagnostics', slug: 'guides/build-diagnostics' },
       { label: 'The console', slug: 'ui' },
+      { label: 'Console editors', slug: 'guides/console-editors' },
     ],
   },
   {

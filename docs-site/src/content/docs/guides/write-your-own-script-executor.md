@@ -1,6 +1,6 @@
 ---
 title: Write your own script executor
-description: Run approved skill scripts in a container, a micro-VM, or a remote runner with ISkillScriptExecutor, and verify it with Tracon's contract suite.
+description: Run approved skill scripts in a container, micro-VM or remote runner with ISkillScriptExecutor, and verify it with Tracon's contract suite.
 ---
 
 :::note[Preview packages]

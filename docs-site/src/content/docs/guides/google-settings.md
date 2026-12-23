@@ -1,6 +1,6 @@
 ---
 title: Google settings
-description: The Gemini thinking depth, how ReasoningEffort maps to it, how thinking tokens are counted, the safety thresholds and how a Gemini error reaches your code.
+description: Gemini thinking depth and its ReasoningEffort mapping, thinking token counts, safety thresholds and how a Gemini error reaches your code.
 ---
 
 Google is a provider like the others: [register it and bind an agent](/guides/model-providers/), and the agent
