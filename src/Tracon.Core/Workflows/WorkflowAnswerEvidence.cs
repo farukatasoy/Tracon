@@ -7,8 +7,13 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// <strong>The proof is a record that is there, never one that is missing:</strong> the job of the queued answer, which
-/// carries the run's id, still exists and no worker ever leased it. A worker runs only a job its lease returned, and that
+/// carries the run's id, has ended and no worker ever leased it. A worker runs only a job its lease returned, and that
 /// lease writes the job's attempt and start time in the same write.
+/// </para>
+/// <para>
+/// <strong>One read, and it stays true.</strong> A job that ended is never leased again, so the proof does not depend on
+/// what else is read before or after it. A job that waits proves nothing, although nobody has taken it yet: a worker can
+/// take it right after the read.
 /// </para>
 /// <para>
 /// A run's history cannot carry the proof: recording is best-effort, so a run that made the call can hold no event at all,
@@ -26,7 +31,7 @@ internal static class WorkflowAnswerEvidence
     /// <summary>
     /// Whether a tool approval is proven never to have been used: its record is still
     /// <see cref="WorkflowResponseStatus.Accepted"/>, the run of the answer is there, no run continues it, and its job
-    /// is there and was never leased.
+    /// is there, has ended and was never leased.
     /// </summary>
     /// <param name="runs">The run store.</param>
     /// <param name="jobs">The job store.</param>
@@ -51,7 +56,11 @@ internal static class WorkflowAnswerEvidence
             .ConfigureAwait(false);
 
         return chain.Count == 1 &&
-               await jobs.GetAsync(tenantId, answer.ResponseRunId, cancellationToken).ConfigureAwait(false)
-                   is { Attempt: 0, StartedAt: null };
+               await jobs.GetAsync(tenantId, answer.ResponseRunId, cancellationToken).ConfigureAwait(false) is
+               {
+                   Status: JobStatus.Cancelled or JobStatus.Failed or JobStatus.Completed,
+                   Attempt: 0,
+                   StartedAt: null,
+               };
     }
 }

@@ -309,6 +309,7 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.A_cancelled_job_is_changed_by_
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_closed_job_is_changed_by_no_interrupted_release() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_job_released_after_an_interruption_keeps_its_place_in_the_queue() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_cancelled_job_shows_no_lease_owner_or_end(bool running) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.A_job_that_ended_is_never_leased_again(Tracon.JobStatus ending) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_finished_job_is_not_finalized_a_second_time() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_job_without_a_time_limit_reads_back_none() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.A_jobs_own_time_limit_survives_the_round_trip_and_the_lease() -> System.Threading.Tasks.Task!

@@ -45,7 +45,7 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The first one | Starts the run, as in the default mode |
 | The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts. A run whose [parameter value was blocked](/concepts/workflow-parameters/) ends with the same `error` frame on both streams |
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
-| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when no worker ever took its queued job |
+| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when its queued job ended before any worker took it |
 | The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
 
 Two answers are the same when their `approved`, `text` and `data` are the same; the
@@ -64,11 +64,13 @@ or when no run of the answer has a checkpoint left, the same answer starts the w
 it can be applied a second time.
 
 A repeated answer or a release never starts a tool approval a second time. It is started again
-only when it was queued, its job is still there and no worker ever took it; a streamed approval
-never is. Otherwise the same answer follows the stopped run. It is `409` when the run was
-erased, or when a queued approval's job is missing, which is then not written. The request
-stays closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the
-workflow again. This is not about recovery: an interrupted run that
+only when it was queued and its job ended before any worker took it, as when you cancel it in
+the queue; a streamed approval never is. Otherwise the same answer follows the stopped run.
+It is `409` when the run was erased, when a queued approval's job is missing (the job is then
+not written), and for a queued repeat of a stopped run that has no job. The request stays
+closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the workflow
+again. One case unlocks itself: when the job of a queued approval cannot be written and reads
+back as missing, the answer is given up at once, so you can give it again. This is not about recovery: an interrupted run that
 [recovery](/concepts/workflows/#resume-an-interrupted-run-automatically) continues runs its
 step in progress again, the tool call included.
 
@@ -108,7 +110,7 @@ one-answer request must stay answerable after a crash.
 An answer can keep its request closed after its work is over: its run failed after the
 workflow received the answer and wrote a checkpoint, or its run was erased. The same answer
 only follows that run or is `409`, and a different answer is `409`. An administrator releases
-it. A tool approval is released only when no worker ever took its queued job:
+it. A tool approval is released only when its queued job ended before any worker took it:
 
 ```bash
 curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
@@ -142,7 +144,7 @@ The release is refused with `409` when:
 - the answer is already `Abandoned`;
 - the workflow opens a branch for every answer, so there is nothing to release;
 - the answer approved or refused a tool call and nothing shows that it did not run: only a
-  queued answer whose job no worker ever took can be released. Releasing another would let the
+  queued answer whose job ended before any worker took it can be released. Releasing another would let the
   same call be approved, and run, a second time. Cancel the waiting run instead.
 
 A run of another tenant, an answer that the run does not hold, and a denial by a registered

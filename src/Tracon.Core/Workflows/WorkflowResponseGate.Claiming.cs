@@ -118,20 +118,20 @@ internal sealed partial class WorkflowResponseGate
                 return new Decision(Outcome.Conflict, Guid.Empty, Guid.Empty, Redrive: false, MissingJob: false);
             }
 
-            // Read before the state, because reading the state can close a row itself.
-            var unused = answer.ToolApproval is not null &&
-                         await WorkflowAnswerEvidence
-                             .ProvesToolApprovalUnusedAsync(_runs, _jobs, existing, answer.TenantId, cancellationToken)
-                             .ConfigureAwait(false);
-
             var state = await ReadStateAsync(existing, answer.TenantId, cancellationToken).ConfigureAwait(false);
 
             // A tool approval is started again only when it provably was never used. An approval the workflow may have
             // received must not run the call a second time; a request that stays locked is the price.
-            if (answer.ToolApproval is not null && !unused)
+            if (answer.ToolApproval is not null &&
+                !await WorkflowAnswerEvidence
+                    .ProvesToolApprovalUnusedAsync(_runs, _jobs, existing, answer.TenantId, cancellationToken)
+                    .ConfigureAwait(false))
             {
-                // Writing a job that is not there starts the run, and a job that is not there may have run.
-                if (state.MissingJob)
+                // Writing a job that is not there starts the run, and a job that is not there may have run. A queued
+                // repeat of a run that stopped without one has nothing to be accepted for.
+                if (state.MissingJob ||
+                    (answer.Queued && state.Ended &&
+                     await _jobs.GetAsync(answer.TenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false) is null))
                 {
                     return new Decision(Outcome.NotQueued, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false);
                 }
@@ -218,7 +218,8 @@ internal sealed partial class WorkflowResponseGate
     /// - starts again only when no run of the chain wrote a checkpoint: there is nothing to resume
     /// from, and leaving it would lock the request for good. The record of a delivery is
     /// best-effort, so both rules can apply an answer a second time. A tool approval does not take
-    /// that risk (<see cref="WorkflowAnswerEvidence"/>), and its missing job is not written either.
+    /// that risk (<see cref="WorkflowAnswerEvidence"/>): its missing job is not written either, and a queued repeat of
+    /// its stopped run is refused when no job carries it.
     /// </para>
     /// <para>
     /// <strong>A run that no longer exists</strong> was removed after its record was written (the row is opened before the
@@ -282,23 +283,23 @@ internal sealed partial class WorkflowResponseGate
         if (await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
             is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
         {
-            return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false);
+            return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false, Ended: true);
         }
 
         if (existing.Status == WorkflowResponseStatus.Accepted && chain.Count == 1)
         {
-            return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false);
+            return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false, Ended: true);
         }
 
         foreach (var run in chain)
         {
             if ((await _checkpoints.ListByRunAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false)).Count > 0)
             {
-                return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false);
+                return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false, Ended: true);
             }
         }
 
-        return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false);
+        return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false, Ended: true);
     }
 
     /// <summary>

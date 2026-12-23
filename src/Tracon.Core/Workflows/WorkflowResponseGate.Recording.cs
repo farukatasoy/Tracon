@@ -101,6 +101,39 @@ internal sealed partial class WorkflowResponseGate
     }
 
     /// <summary>
+    /// Gives up the record of a tool approval whose job the queue refused to write. A job that reads back as missing was
+    /// never there, so no worker can have taken one and the same answer can be given again. When the queue cannot say, or
+    /// the record cannot be released, the request stays closed.
+    /// </summary>
+    private async ValueTask ReleaseUnqueuedAsync(Answer answer, Guid responseRunId)
+    {
+        try
+        {
+            if (await _jobs.GetAsync(answer.TenantId, responseRunId, CancellationToken.None).ConfigureAwait(false) is not null ||
+                !await _responses.AbandonAsync(responseRunId, CancellationToken.None).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            if (_requests is not null)
+            {
+                await _requests
+                    .MarkUnansweredAsync(answer.Source.SessionId!, answer.RequestId, responseRunId, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(
+                exception,
+                "The job of the answer to request {RequestId} (run {RunId}) could not be written, and the answer could " +
+                "not be released completely.",
+                answer.RequestId,
+                responseRunId);
+        }
+    }
+
+    /// <summary>
     /// Decides an answer whose chosen run id a record already names: the same answer follows that record's run, any other
     /// answer is refused, and nothing is closed.
     /// </summary>
@@ -311,8 +344,9 @@ internal sealed partial class WorkflowResponseGate
         Gone,
 
         /// <summary>
-        /// An identical tool approval holds the request and its queued run has no job: the job is not written, because
-        /// nothing shows whether one ran (<see cref="WorkflowAnswerEvidence"/>).
+        /// An identical tool approval holds the request and nothing is queued for its run: the run waits without a job,
+        /// which is not written because nothing shows whether one ran (<see cref="WorkflowAnswerEvidence"/>), or a queued
+        /// repeat meets a run that stopped without one.
         /// </summary>
         NotQueued,
     }
@@ -391,7 +425,8 @@ internal sealed partial class WorkflowResponseGate
     /// </param>
     /// <param name="InFlight">The run a follower watches first.</param>
     /// <param name="MissingJob">The record's run is a queued run with no job.</param>
-    private readonly record struct RecordState(bool Gone, bool Stopped, Guid InFlight, bool MissingJob);
+    /// <param name="Ended">The last run of the chain failed or was cancelled, whether or not the work may start again.</param>
+    private readonly record struct RecordState(bool Gone, bool Stopped, Guid InFlight, bool MissingJob, bool Ended = false);
 }
 
 /// <summary>The stores <see cref="WorkflowResponseGate"/> reads and writes, as one dependency.</summary>

@@ -74,19 +74,21 @@ internal static class FaultInjection
     /// <remarks>
     /// For a test that needs another caller to act at one exact point of a call it cannot pause: the hook runs on the calling
     /// thread, so what it does is over before the call goes on. It must not wait for the call it stands before.
+    /// <paramref name="when"/> narrows the calls that count, as for <see cref="ThrowFrom{TService}"/>.
     /// </remarks>
     public static IServiceCollection RunBefore<TService>(
         this IServiceCollection services,
         string memberName,
         Func<Task> hook,
-        int times = 1)
+        int times = 1,
+        Func<object?[], bool>? when = null)
         where TService : class
     {
         var descriptor = services.Last(candidate => candidate.ServiceType == typeof(TService));
 
         services.Add(ServiceDescriptor.Describe(
             typeof(TService),
-            provider => HookingProxy<TService>.Wrap(Resolve<TService>(provider, descriptor), memberName, hook, times),
+            provider => HookingProxy<TService>.Wrap(Resolve<TService>(provider, descriptor), memberName, hook, times, when),
             descriptor.Lifetime));
 
         return services;
@@ -189,8 +191,9 @@ internal class HookingProxy<TService> : DispatchProxy
     private string _memberName = null!;
     private Func<Task> _hook = null!;
     private int _remaining;
+    private Func<object?[], bool>? _when;
 
-    public static TService Wrap(TService inner, string memberName, Func<Task> hook, int times)
+    public static TService Wrap(TService inner, string memberName, Func<Task> hook, int times, Func<object?[], bool>? when)
     {
         var proxy = Create<TService, HookingProxy<TService>>();
         var self = (HookingProxy<TService>)(object)proxy;
@@ -199,6 +202,7 @@ internal class HookingProxy<TService> : DispatchProxy
         self._memberName = memberName;
         self._hook = hook;
         self._remaining = times;
+        self._when = when;
 
         return proxy;
     }
@@ -207,7 +211,9 @@ internal class HookingProxy<TService> : DispatchProxy
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
 
-        if (string.Equals(targetMethod.Name, _memberName, StringComparison.Ordinal) && Interlocked.Decrement(ref _remaining) >= 0)
+        if (string.Equals(targetMethod.Name, _memberName, StringComparison.Ordinal)
+            && (_when is null || _when(args ?? []))
+            && Interlocked.Decrement(ref _remaining) >= 0)
         {
             // Over before the call goes on: the point of the hook is the exact place it stands.
             _hook().GetAwaiter().GetResult();

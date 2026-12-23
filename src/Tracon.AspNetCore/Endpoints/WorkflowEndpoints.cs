@@ -427,10 +427,12 @@ internal static partial class WorkflowEndpoints
                 "was cancelled before the workflow received it can be given again and starts a new run; so can one " +
                 "whose run was removed by a data erasure, when nothing shows that the workflow received it, and " +
                 "otherwise it is 409 and an administrator can release it (POST .../responses/{responseRunId}/abandon). " +
-                "A tool approval is started again only when it was queued, its job is still there and no worker ever " +
-                "took it, so that a repeated answer never starts the call a second time; otherwise the repeat follows " +
-                "the stopped run, or is 409 when there is no run to follow or no job to write. The recovery of an " +
-                "interrupted run is separate: it runs the step in progress again. " +
+                "A tool approval is started again only when it was queued and its job ended before any worker took " +
+                "it, so that a repeated answer never starts the call a second time; otherwise the repeat follows the " +
+                "stopped run, or is 409 when there is no run to follow, or no job for a queued repeat to be accepted " +
+                "for. A queued tool approval whose job cannot be written and reads back as missing is given up at " +
+                "once, so the same answer can be given again. The recovery of an interrupted run is separate: it runs " +
+                "the step in progress again. " +
                 "The record of a delivery is best-effort: when it could not be written, " +
                 "an answer that is no tool approval can be applied a second time. A request whose time limit passed " +
                 "starts no run (400), even while the run waits on another one; the repeat of an answer given in time " +
@@ -490,7 +492,8 @@ internal static partial class WorkflowEndpoints
                 "answer to the request (one takes it when it waits for input, wrote a checkpoint of its own and the " +
                 "request has not expired; a run a resume started has no checkpoint until it makes progress); the answer " +
                 "is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call " +
-                "and nothing shows that it did not run: only a queued answer whose job no worker ever took is released. " +
+                "and nothing shows that it did not run: only a queued answer whose job ended before any worker took it " +
+                "is released. " +
                 "A run belonging to another tenant, an answer the run does not hold, and a denial by " +
                 "a registered IRunAuthorizationHandler return 404.")
             .Produces<WorkflowResponseRecord>()
