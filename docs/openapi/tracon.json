@@ -2785,7 +2785,7 @@
           "Workflows"
         ],
         "summary": "Lists the checkpoints of a workflow run.",
-        "description": "Checkpoints are the points a run can be resumed from; each entry\u0027s id is what the resume endpoint takes. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint \u2014 checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.",
+        "description": "Checkpoints are the points a run can be resumed from, oldest first; an entry\u0027s \u0027checkpointId\u0027 is what the resume endpoint takes. The workflow\u0027s saved state is not returned: it is the workflow engine\u0027s own opaque payload. A run belonging to another tenant is reported as 404 rather than 403, so the API does not confirm that it exists. An empty list means the run wrote no checkpoint \u2014 checkpointing is a property of how the workflow was built, not something this endpoint can turn on. Checkpoints are subject to retention, so an old run may have none left. A denial by a registered IRunAuthorizationHandler produces the same 404.",
         "operationId": "TraconListWorkflowCheckpoints",
         "parameters": [
           {
@@ -2806,7 +2806,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/WorkflowCheckpointRecord"
+                    "$ref": "#/components/schemas/WorkflowCheckpointSummary"
                   }
                 }
               }
@@ -22730,77 +22730,38 @@
         },
         "description": "The response for the test event."
       },
-      "WorkflowCheckpointRecord": {
+      "WorkflowCheckpointSummary": {
         "required": [
-          "id",
-          "tenantId",
-          "sessionId",
           "checkpointId",
-          "createdAt",
-          "state"
+          "createdAt"
         ],
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "description": "Gets the record identifier. A time-ordered UUID (v7).",
-            "format": "uuid"
-          },
-          "tenantId": {
-            "type": "string",
-            "description": "Gets the tenant the record belongs to."
-          },
-          "sessionId": {
-            "type": "string",
-            "description": "Gets the identifier of the run session. Microsoft Agent Framework\ngroups checkpoints under this value."
-          },
           "checkpointId": {
             "type": "string",
-            "description": "Gets the checkpoint identifier. The value belongs to Tracon, not\nto Microsoft Agent Framework: \u0060CreateAsync\u0060 generates it and\nhands it back to MAF."
+            "description": "Identifier of the checkpoint. A resume and an answer take it as \u0060checkpointId\u0060."
           },
           "parentCheckpointId": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Gets the identifier of the previous checkpoint. \u0060null\u0060 for the first checkpoint."
-          },
-          "runId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Gets the identifier of the run that produced this checkpoint.\n\u0060null\u0060 if no run was in progress when the checkpoint\nwas written.",
-            "format": "uuid"
+            "description": "Identifier of the checkpoint before this one, or \u0060null\u0060 for the first one."
           },
           "createdAt": {
             "type": "string",
-            "description": "Gets the creation time (UTC).",
+            "description": "When the checkpoint was written (UTC).",
             "format": "date-time"
-          },
-          "state": {
-            "description": "Gets the opaque run state.",
-            "$ref": "#/components/schemas/JsonElement"
-          },
-          "stateSchemaVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "description": "Gets the Tracon schema generation that wrote \u0060State\u0060.",
-            "format": "int32"
           },
           "stateMafVersion": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Gets the Microsoft Agent Framework package version that produced\n\u0060State\u0060."
+            "description": "The Microsoft Agent Framework package version that wrote the checkpoint, or \u0060null\u0060 for\na checkpoint that recorded none."
           }
         },
-        "description": "Represents a single checkpoint of a workflow run."
+        "description": "One checkpoint of a workflow run: a point the run can be resumed from. It carries no state."
       },
       "WorkflowDefinition": {
         "required": [

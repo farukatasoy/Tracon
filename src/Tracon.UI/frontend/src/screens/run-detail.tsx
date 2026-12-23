@@ -30,6 +30,7 @@ import { RunComparison } from '../components/run-comparison';
 import { TranscriptView } from '../components/transcript';
 import { UsageLine } from '../components/usage-line';
 import { Waterfall, formatMs } from '../components/waterfall';
+import { WorkflowResumePanel } from '../components/workflow-resume-panel';
 import { StatusBadge } from './runs';
 import type { RunEvent, RunEventType } from '../lib/run-event';
 import type { NonTokenUsageRecord, RunRecord, RunTrace, ToolInvocationRecord } from '../lib/server-types';
@@ -149,7 +150,7 @@ function answeredSourceRunId(event: RunEvent): string | null {
  * replay are the same endpoint and the same code path, because run events are
  * append-only — a finished run simply ends its stream.
  */
-export function RunDetailScreen({ id }: { id: string }): ReactNode {
+export function RunDetailScreen({ id, canOperate = false }: { id: string; canOperate?: boolean }): ReactNode {
   const t = useT();
   const navigate = useNavigate();
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -497,6 +498,8 @@ export function RunDetailScreen({ id }: { id: string }): ReactNode {
           <ReplayPanel runId={record.id} agentName={record.agentName} />
         </div>
       )}
+
+      <WorkflowResumePanel key={record.id} run={record} canOperate={canOperate} />
 
       {record.replayOfRunId != null && (
         <div className="mb-4">

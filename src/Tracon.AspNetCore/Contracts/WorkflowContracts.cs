@@ -213,6 +213,39 @@ internal sealed record WorkflowRunHttpRequest
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
 }
 
+/// <remarks>
+/// The list never reads a checkpoint's state (<see cref="IWorkflowCheckpointStore.ListByRunAsync"/>),
+/// so the response does not carry the store's empty placeholder for it either.
+/// </remarks>
+[Description("One checkpoint of a workflow run: a point the run can be resumed from. It carries no state.")]
+internal sealed record WorkflowCheckpointSummary
+{
+    [Description("Identifier of the checkpoint. A resume and an answer take it as `checkpointId`.")]
+    public required string CheckpointId { get; init; }
+
+    [Description("Identifier of the checkpoint before this one, or `null` for the first one.")]
+    public string? ParentCheckpointId { get; init; }
+
+    [Description("When the checkpoint was written (UTC).")]
+    public required DateTimeOffset CreatedAt { get; init; }
+
+    [Description(
+        "The Microsoft Agent Framework package version that wrote the checkpoint, or `null` for\n" +
+        "a checkpoint that recorded none.")]
+    public string? StateMafVersion { get; init; }
+
+    /// <summary>Projects a stored checkpoint into what a caller chooses it by.</summary>
+    /// <param name="record">The stored checkpoint.</param>
+    public static WorkflowCheckpointSummary From(WorkflowCheckpointRecord record)
+        => new()
+        {
+            CheckpointId = record.CheckpointId,
+            ParentCheckpointId = record.ParentCheckpointId,
+            CreatedAt = record.CreatedAt,
+            StateMafVersion = record.StateMafVersion,
+        };
+}
+
 [Description("Request to resume a workflow from a checkpoint.")]
 internal sealed record WorkflowResumeHttpRequest
 {
