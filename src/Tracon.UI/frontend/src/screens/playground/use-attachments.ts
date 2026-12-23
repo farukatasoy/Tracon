@@ -31,9 +31,16 @@ export function useAttachments(reserveSessionId: () => Promise<string>): UseAtta
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Bumped by `reset`: an upload started before it belongs to a composer that is gone.
+  const generation = useRef(0);
 
   const upload = useCallback(
     async (files: FileList | File[]) => {
+      const started = generation.current;
+      // A stale upload changes nothing here: not the pending files, the error or the busy state of the new composer. A
+      // file it already stored is left to the `attachments` retention target, which removes it as unowned.
+      const stale = (): boolean => generation.current !== started;
+
       setError(null);
       setUploading(true);
       // Copied before the first await: a picker's list is live, and the composer clears the picker right after this call.
@@ -43,6 +50,10 @@ export function useAttachments(reserveSessionId: () => Promise<string>): UseAtta
         const sessionId = await reserveSessionId();
 
         for (const file of selected) {
+          if (stale()) {
+            return;
+          }
+
           const form = new FormData();
 
           form.append('file', file, file.name);
@@ -54,12 +65,20 @@ export function useAttachments(reserveSessionId: () => Promise<string>): UseAtta
             }),
           );
 
+          if (stale()) {
+            return;
+          }
+
           setPending((current) => [...current, descriptor]);
         }
       } catch (caught) {
-        setError(caught);
+        if (!stale()) {
+          setError(caught);
+        }
       } finally {
-        setUploading(false);
+        if (!stale()) {
+          setUploading(false);
+        }
       }
     },
     [reserveSessionId],
@@ -76,8 +95,10 @@ export function useAttachments(reserveSessionId: () => Promise<string>): UseAtta
   }, []);
 
   const reset = useCallback(() => {
+    generation.current += 1;
     setPending([]);
     setError(null);
+    setUploading(false);
   }, []);
 
   // Not `useCallback`: it must read the LATEST `pending` at call time (send()

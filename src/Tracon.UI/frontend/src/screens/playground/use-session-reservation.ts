@@ -25,17 +25,22 @@ export function useSessionReservation(sessionId: string | null): SessionReservat
       return Promise.resolve(sessionId);
     }
 
-    reserved.current ??= (async () => {
-      try {
-        return (await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'))).id;
-      } catch (error) {
-        // A refused reservation is not kept: the next attempt asks again.
-        reserved.current = null;
-        throw error;
-      }
-    })();
+    if (reserved.current !== null) {
+      return reserved.current;
+    }
 
-    return reserved.current;
+    const asked = (async () => (await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'))).id)();
+
+    reserved.current = asked;
+    // A refused reservation is not kept: the next attempt asks again. Only if it is still the current one: a new chat may
+    // have reserved its own while this one was unanswered.
+    asked.catch(() => {
+      if (reserved.current === asked) {
+        reserved.current = null;
+      }
+    });
+
+    return asked;
   }, [sessionId]);
 
   const forget = useCallback(() => {

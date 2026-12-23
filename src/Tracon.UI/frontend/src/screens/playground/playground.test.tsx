@@ -717,30 +717,39 @@ describe('PlaygroundScreen attachments before the first message', () => {
     restoreFetch();
   });
 
-  /** A server that counts the conversations it reserves, the sessions uploads are filed under and the runs sent. */
-  function server() {
+  /**
+   * A server that counts the conversations it reserves, the sessions uploads are filed under and the runs sent.
+   * `upload` and `reservation` answer a request, by its number, when the test lets them.
+   */
+  function server(
+    held: { upload?: (number: number) => Promise<unknown> | undefined; reservation?: (number: number) => Promise<unknown> | undefined } = {},
+  ) {
     const state = { reserved: 0, uploads: [] as (string | null)[], runs: [] as { sessionId?: string; attachmentIds?: string[] }[] };
     restoreFetch = installApiMock([
-      fixture('GET', 'api/agents', agents),
+      fixture('GET', 'api/agents', [...agents, { name: 'other', displayName: 'Other' }]),
       fixture('GET', 'api/agents/:name', agentDetail),
       {
         method: 'POST',
         pattern: 'v1/conversations',
-        handler: () => {
+        handler: async () => {
           state.reserved += 1;
+          const number = state.reserved;
+          const answer = await held.reservation?.(number);
 
-          return { id: `session-${state.reserved}`, object: 'conversation', created_at: 0, metadata: null };
+          return answer ?? { id: `session-${number}`, object: 'conversation', created_at: 0, metadata: null };
         },
       },
       {
         method: 'POST',
         pattern: 'api/attachments',
         status: 201,
-        handler: (_params, url) => {
+        handler: async (_params, url) => {
           state.uploads.push(url.searchParams.get('sessionId'));
+          const number = state.uploads.length;
+          await held.upload?.(number);
 
           return {
-            id: `attachment-${state.uploads.length}`,
+            id: `attachment-${number}`,
             tenantId: 'default',
             sessionId: url.searchParams.get('sessionId'),
             fileName: 'note.txt',
@@ -810,6 +819,100 @@ describe('PlaygroundScreen attachments before the first message', () => {
 
     expect(await screen.findByTestId('attachment-chip')).toBeTruthy();
     expect(state.uploads).toEqual(['session-1']);
+  });
+
+  /** A promise the test settles when it wants the server to answer. */
+  function hold() {
+    let release: (value?: unknown) => void = () => {};
+    const promise = new Promise((resolve) => {
+      release = resolve;
+    });
+
+    return { promise, release };
+  }
+
+  /** Selects a file and does not wait for its chip: the upload stays unanswered. */
+  async function pick(user: ReturnType<typeof userEvent.setup>) {
+    await user.upload(screen.getByTestId('attachment-input'), new File(['note'], 'note.txt', { type: 'text/plain' }));
+  }
+
+  it('drops an upload that answers after the agent changed: the new composer does not get the old file', async () => {
+    const slow = hold();
+    const state = server({ upload: (number) => (number === 1 ? slow.promise : undefined) });
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+
+    await pick(user);
+    await waitFor(() => expect(state.uploads).toHaveLength(1));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), 'other');
+    slow.release();
+    await send(user, 'new agent');
+
+    await screen.findByText('Read 1');
+    expect(screen.queryByTestId('attachment-chip')).toBeNull();
+    expect(state.runs[0]?.attachmentIds).toEqual([]);
+  });
+
+  it('drops an upload that answers after New chat', async () => {
+    const slow = hold();
+    const state = server({ upload: (number) => (number === 1 ? slow.promise : undefined) });
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+    await send(user, 'first chat');
+    await screen.findByText('Read 1');
+
+    await pick(user);
+    await waitFor(() => expect(state.uploads).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    slow.release();
+    await send(user, 'second chat');
+
+    await screen.findByText('Read 2');
+    expect(screen.queryByTestId('attachment-chip')).toBeNull();
+    expect(state.runs[1]?.attachmentIds).toEqual([]);
+    expect(state.runs[1]?.sessionId).toBe('session-2');
+    // The new composer is not left waiting for the abandoned upload.
+    expect((screen.getByRole('button', { name: 'Attach a file' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('asks for a conversation again after a reservation that failed', async () => {
+    const state = server({
+      reservation: (number) =>
+        number === 1 ? Promise.resolve(new Response(JSON.stringify({ title: 'No conversation' }), { status: 503 })) : undefined,
+    });
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+
+    await pick(user);
+    expect(await screen.findByText(/No conversation/)).toBeTruthy();
+    expect(screen.queryByTestId('attachment-chip')).toBeNull();
+    await attach(user);
+
+    expect(state.reserved).toBe(2);
+    expect(state.uploads).toEqual(['session-2']);
+  });
+
+  it('keeps the new chat reservation when an abandoned one fails later', async () => {
+    const slow = hold();
+    const state = server({ reservation: (number) => (number === 1 ? slow.promise : undefined) });
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+
+    await pick(user);
+    await waitFor(() => expect(state.reserved).toBe(1));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), 'other');
+    await attach(user);
+    slow.release(new Response(JSON.stringify({ title: 'Too late' }), { status: 503 }));
+    await send(user, 'new agent');
+
+    await screen.findByText('Read 1');
+    expect(state.reserved).toBe(2);
+    expect(state.uploads).toEqual(['session-2']);
+    expect(state.runs[0]?.sessionId).toBe('session-2');
   });
 
   it('reserves a new conversation for a new chat', async () => {
