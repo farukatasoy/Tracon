@@ -108,7 +108,7 @@ describe('AgentDetailScreen file memory', () => {
     restoreFetch = installApiMock([fixture('GET', 'api/agents/:name', detail(true))]);
 
     renderScreen(
-      <AgentDetailScreen name="noter" meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: false } }} />,
+      <AgentDetailScreen name="noter" meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: false, canAdministerPlatform: false } }} />,
     );
 
     await screen.findByText('Keep notes.');
