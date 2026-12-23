@@ -201,21 +201,8 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
         await using var host = await UiHost.StartAsync();
         await using var session = await Session.OpenAsync(browsers, host);
 
-        // The commit below used to be clicked the moment its
-        // button appeared. A commit that reaches the server before any audio
-        // closes nothing: the server answers `idle`, the panel goes back to
-        // listening, and the transcript this test waits for never comes - the
-        // failure this test had in six phases, each time read as a slow
-        // machine. Counting the recorder's binary frames on the voice socket
-        // lets the test commit only once audio is really on its way.
-        var audioFramesSent = 0;
-        session.Page.WebSocket += (_, socket) => socket.FrameSent += (_, frame) =>
-        {
-            if (frame.Binary is { Length: > 0 })
-            {
-                Interlocked.Increment(ref audioFramesSent);
-            }
-        };
+        // The commit below waits for audio: see CountAudioFrames.
+        var audioFramesSent = CountAudioFrames(session.Page);
 
         await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
 
@@ -239,7 +226,7 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
         var commit = session.Page.GetByTestId("voice-commit");
         await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
         await WaitUntil.TrueAsync(
-            () => Volatile.Read(ref audioFramesSent) > 0,
+            () => audioFramesSent() > 0,
             "the recorder to send its first audio chunk",
             TimeSpan.FromSeconds(60));
         await commit.ClickAsync();
@@ -267,14 +254,7 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
             configureTracon: static builder => builder.Services.AddSingleton<ISpeechSynthesizer>(new EndlessSynthesizer()));
         await using var session = await Session.OpenAsync(browsers, host);
 
-        var audioFramesSent = 0;
-        session.Page.WebSocket += (_, socket) => socket.FrameSent += (_, frame) =>
-        {
-            if (frame.Binary is { Length: > 0 })
-            {
-                Interlocked.Increment(ref audioFramesSent);
-            }
-        };
+        var audioFramesSent = CountAudioFrames(session.Page);
 
         await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
         await session.Page.GetByTestId("voice-mode").ClickAsync();
@@ -285,7 +265,7 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
         await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
         await Expect(session.Page.GetByTestId("voice-interrupt")).ToHaveCountAsync(0);
         await WaitUntil.TrueAsync(
-            () => Volatile.Read(ref audioFramesSent) > 0,
+            () => audioFramesSent() > 0,
             "the recorder to send its first audio chunk",
             TimeSpan.FromSeconds(60));
         await commit.ClickAsync();
@@ -297,6 +277,66 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
         await Expect(session.Page.GetByTestId("voice-transcript").GetByText("(interrupted)", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 60_000 });
         await Expect(interrupt).ToHaveCountAsync(0);
         await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
+    }
+
+    /// <summary>
+    /// The voice tests commit only once audio left the browser. A loaded machine hands the recorder's first audio over
+    /// late, so the recorder here holds its first chunks back: a wait that anything else satisfies commits too early,
+    /// and the turn never starts.
+    /// </summary>
+    [Fact]
+    public async Task Playground_voice_turn_is_committed_after_audio_when_the_recorder_starts_late()
+    {
+        await using var host = await UiHost.StartAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        await session.Page.AddInitScriptAsync(
+            """
+            const Native = window.MediaRecorder;
+            window.MediaRecorder = class extends Native {
+                set ondataavailable(handler) {
+                    let chunks = 0;
+                    super.ondataavailable = (event) => { if (++chunks > 4) handler(event); };
+                }
+            };
+            """);
+
+        var audioFramesSent = CountAudioFrames(session.Page);
+
+        await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
+        await session.Page.GetByTestId("voice-mode").ClickAsync();
+        await session.Page.GetByTestId("voice-toggle").ClickAsync();
+
+        var commit = session.Page.GetByTestId("voice-commit");
+        await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await WaitUntil.TrueAsync(
+            () => audioFramesSent() > 0,
+            "the recorder to send its first audio chunk",
+            TimeSpan.FromSeconds(60));
+        await commit.ClickAsync();
+
+        await Expect(session.Page.GetByTestId("voice-transcript").GetByText("where is my order").First)
+            .ToBeVisibleAsync(new() { Timeout = 60_000 });
+    }
+
+    /// <summary>Counts the audio frames the page sends on its voice socket.</summary>
+    /// <remarks>
+    /// A commit that reaches the server before any audio closes nothing: the server answers <c>idle</c>, the panel goes
+    /// back to listening and the turn a test waits for never comes. Playwright fills <c>Binary</c> for a text frame too,
+    /// so a frame is audio only when it has no <c>Text</c>; otherwise the <c>start</c> message counts.
+    /// </remarks>
+    private static Func<int> CountAudioFrames(IPage page)
+    {
+        var sent = 0;
+        page.WebSocket += (_, socket) => socket.FrameSent += (_, frame) =>
+        {
+            if (frame.Text is null)
+            {
+                Interlocked.Increment(ref sent);
+            }
+        };
+
+        return () => Volatile.Read(ref sent);
     }
 
     /// <summary>Speaks until it is cancelled.</summary>
