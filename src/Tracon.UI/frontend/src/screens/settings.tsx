@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { client, unwrap, unwrapAs } from '../lib/api';
 import { apiBase, uiBase } from '../lib/base';
 import { setToken, useToken } from '../lib/auth';
-import { Link } from '../lib/router';
+import { Link, useSearchParams } from '../lib/router';
 import { setThemePreference, useThemePreference, type ThemePreference } from '../lib/theme';
 import { count } from '../lib/format';
 import { LOCALES, useLocale, useT, type Locale } from '../lib/i18n';
@@ -32,6 +32,8 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
   const { locale, setLocale } = useLocale();
   const token = useToken();
   const { preference } = useThemePreference();
+  // A tenant record links here with the tenant panel's key filled in.
+  const presetTenant = useSearchParams().get('tenant') ?? undefined;
 
   const stats = useQuery({
     queryKey: ['stats', ''],
@@ -230,7 +232,7 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
 
         <ApiKeyPanel canAdminister={meta.roles.canAdminister} />
 
-        <TenantProviderPanel canAdminister={meta.roles.canAdminister} />
+        <TenantProviderPanel canAdminister={meta.roles.canAdminister} initialTenantId={presetTenant} />
 
         <RetentionPanel canAdminister={meta.roles.canAdminister} />
       </div>

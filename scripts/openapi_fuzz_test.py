@@ -380,6 +380,14 @@ class EnvironmentTests(unittest.TestCase):
 class PolicyFileTests(unittest.TestCase):
     """The files that decide what the run accepts and which version it runs."""
 
+    def test_the_paths_a_run_reads_are_in_the_repository(self):
+        # The run reads these by path before it does anything else, and no other test starts a run.
+        self.assertEqual(openapi_fuzz.ROOT, SCRIPTS.parent)
+
+        for path in (openapi_fuzz.REQUIREMENTS, openapi_fuzz.HOOKS, openapi_fuzz.SAMPLE_PROJECT):
+            with self.subTest(path=path):
+                self.assertTrue(path.is_file(), f"{path} does not exist")
+
     def test_the_pinned_schemathesis_is_the_one_the_script_names(self):
         text = (SCRIPTS / "openapi-fuzz-requirements.txt").read_text(encoding="utf-8")
 

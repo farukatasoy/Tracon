@@ -51,6 +51,7 @@ public sealed class ExternalIdentityOverrideTests
         protocol.GetProperty("targetTenantHeader").GetString().ShouldBe("X-Acme-Target-Tenant");
         protocol.GetProperty("voiceSubProtocol").GetString().ShouldBe("acme.voice.v1");
         protocol.GetProperty("voiceTokenSubProtocolPrefix").GetString().ShouldBe("acme.token.");
+        protocol.GetProperty("unresolvedConversationsHeader").GetString().ShouldBe("X-Acme-Unresolved-Conversations");
         narrow.GetProperty("protocol").ValueKind.ShouldBe(JsonValueKind.Null, "the names are installation detail");
     }
 

@@ -114,7 +114,7 @@ public sealed class TenantCoverageTests
         ["SqlVoiceSessionStore"] = ["SaveAsync", "QueryAsync"],
         ["SqlWebhookStore"] =
             ["ListSubscriptionsAsync", "GetSubscriptionAsync", "FindForEventAsync", "SaveSubscriptionAsync",
-             "DeleteSubscriptionAsync", "CreateDeliveryAsync", "QueryDeliveriesAsync"],
+             "DeleteSubscriptionAsync", "CreateDeliveryAsync", "QueryDeliveriesAsync", "TryReopenDeliveryAsync"],
         ["SqlApiKeyStore"] = ["CreateAsync", "ListAsync", "RevokeAsync"],
         ["SqlTenantProviderBindingStore"] = ["GetAsync", "ListAsync", "UpsertAsync", "DeleteAsync"],
         ["SqlInboundTriggerStore"] = ["GetAsync", "ListAsync", "UpsertAsync", "DeleteAsync"],

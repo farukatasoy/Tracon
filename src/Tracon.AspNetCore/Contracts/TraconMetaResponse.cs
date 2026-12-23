@@ -50,6 +50,9 @@ internal sealed record TraconProtocolMeta
 
     [Description("The prefix of the voice sub-protocol that carries the bearer token.")]
     public required string VoiceTokenSubProtocolPrefix { get; init; }
+
+    [Description("The response header of a data subject export that counts the sessions whose conversation could not be read.")]
+    public required string UnresolvedConversationsHeader { get; init; }
 }
 
 /// <remarks>
@@ -60,6 +63,9 @@ internal sealed record TraconProtocolMeta
 /// consumer's authorization configuration, the corresponding field returns
 /// <see langword="true"/>: there is no role restriction, the endpoint only
 /// passes through the existing three-layer protection.
+/// <c>CanAdministerPlatform</c> is decided by the rule the installation-wide
+/// routes enforce and is <see langword="false"/> for a caller the server does not
+/// recognize.
 /// </remarks>
 [Description("Reports which role levels the current request's caller satisfies.")]
 internal sealed record TraconRoleMeta
@@ -72,6 +78,12 @@ internal sealed record TraconRoleMeta
 
     [Description("Whether the caller may write agent definitions, add MCP servers, and manage tenants and audit trails.")]
     public required bool CanAdminister { get; init; }
+
+    [Description(
+        "Whether the caller passes the gate of the installation-wide tenant routes (`/api/tenants`): the Admin\n" +
+        "level and platform authority (an API key with `PlatformAdmin`, the static token, or the\n" +
+        "`Tracon.PlatformAdmin` policy while tenants are separated).")]
+    public required bool CanAdministerPlatform { get; init; }
 }
 
 /// <remarks>

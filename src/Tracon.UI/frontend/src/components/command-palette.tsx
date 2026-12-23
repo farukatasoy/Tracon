@@ -8,7 +8,7 @@ import { useNavigate } from '../lib/router';
 import { setThemePreference, useThemePreference } from '../lib/theme';
 import { cx } from './ui';
 import { Dialog, useFocusTrap } from './dialog';
-import { NAV_GROUPS } from './navigation';
+import { NAV_GROUPS, isNavItemVisible } from './navigation';
 import { SearchIcon } from './icons';
 import type { TraconMetaResponse as Meta, SessionRecord } from '@tracon/client';
 import type { AgentDescriptor, RunRecord, WorkflowDescriptor } from '../lib/server-types';
@@ -237,7 +237,7 @@ function usePaletteCommands(
 
     for (const group of NAV_GROUPS) {
       for (const item of group.items) {
-        if (item.adminOnly === true && !meta.roles.canAdminister) {
+        if (!isNavItemVisible(item, meta.roles)) {
           continue;
         }
 
@@ -361,7 +361,7 @@ function usePaletteCommands(
   }, [
     agents.data,
     locale,
-    meta.roles.canAdminister,
+    meta.roles,
     navigate,
     onClose,
     onShowShortcuts,

@@ -12,6 +12,7 @@ export const DEFAULT_PROTOCOL: TraconProtocolMeta = {
   targetTenantHeader: TARGET_TENANT_HEADER,
   voiceSubProtocol: VOICE_SUBPROTOCOL,
   voiceTokenSubProtocolPrefix: VOICE_TOKEN_PREFIX,
+  unresolvedConversationsHeader: 'X-Tracon-Unresolved-Conversations',
 };
 
 let current: TraconProtocolMeta = DEFAULT_PROTOCOL;

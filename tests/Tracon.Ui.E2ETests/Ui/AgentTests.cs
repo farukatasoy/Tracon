@@ -631,14 +631,14 @@ public sealed class AgentTests(BrowserFixture browsers)
         await page.GetByTestId("playground-input").FillAsync("hi");
         await Expect(page.GetByTestId("playground-send")).ToBeDisabledAsync();
 
-        await parameters.GetByLabel("customer").FillAsync("Acme");
-        await Expect(parameters.GetByLabel("limit")).ToHaveValueAsync("3");
-        await parameters.GetByLabel("limit").FillAsync("5");
-        await Expect(parameters.GetByLabel("urgent")).Not.ToBeCheckedAsync();
-        await parameters.GetByLabel("urgent").CheckAsync();
+        await parameters.GetByLabel("customer").First.FillAsync("Acme");
+        await Expect(parameters.GetByLabel("limit").First).ToHaveValueAsync("3");
+        await parameters.GetByLabel("limit").First.FillAsync("5");
+        await Expect(parameters.GetByLabel("urgent").First).Not.ToBeCheckedAsync();
+        await parameters.GetByLabel("urgent").First.CheckAsync();
 
         await page.GetByTestId("playground-send").ClickAsync();
-        await Expect(page.GetByText("Echo: hi")).ToBeVisibleAsync();
+        await Expect(page.GetByText("Echo: hi", new() { Exact = true })).ToBeVisibleAsync();
 
         recorder.Requests.ShouldNotBeEmpty();
         recorder.Requests[^1].Options?.Instructions.ShouldNotBeNull().ShouldContain("Help Acme. Urgent: true. At most 5 items.");

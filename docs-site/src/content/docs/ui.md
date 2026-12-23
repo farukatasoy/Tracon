@@ -33,8 +33,9 @@ table row is about 32 px tall.
 
 Navigation is split by the job you are doing. **Operate** holds what the airspace
 is doing right now — dashboard, playground, runs, sessions, approvals, jobs,
-evaluations, audit, diagnostics. **Configure** holds what is allowed to fly —
-agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer, settings.
+evaluations, audit, privacy, diagnostics. **Configure** holds what is allowed to fly —
+agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer,
+tenants, settings.
 
 There is one accent colour. Everything else that is coloured is a status, and the
 same status is the same colour on every screen:
@@ -663,6 +664,42 @@ the quota section reads and writes the rules of the tenant typed in the panel th
 `/api/tenants/{tenantId}/quotas`, as the operator's own tenant, so a platform operator sets another
 tenant's limit even while the console visits a tenant read-only. Skill script grants sit on the
 Skills screen, next to the content they allow.
+
+### Privacy
+
+<a class="ui-shot" href="/screenshots/privacy.png"><img src="/screenshots/privacy.png" alt="The Privacy screen: a data subject id with Export, Preview erasure and Delete" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+For the administrator role. **Export** downloads one data subject's content as one JSON
+document and says for how many sessions the conversation could not be read. Erasure is
+three steps: type the id, **Preview erasure** for the row counts per table, then
+**Delete** and type the id once more. **Delete** stays closed until the id on the screen
+was previewed. The preview links the subject's runs that are still in progress; the
+server refuses to erase while one is, and only then does a separate **Delete anyway**
+box appear. It is for a run row that a crashed process left behind. The answer stays on
+the screen and downloads as JSON: keep it, because the same request again counts 0.
+
+While you [look at another tenant](#looking-at-another-tenant), the confirmation names
+that tenant, and in a read-only view only **Export** works. Erasure does not reach the
+knowledge base or an agent's [file memory](/guides/context-and-memory/). Both endpoints
+need a registered `IDataSubjectResolver`; see
+[Data subject rights](/concepts/governance/#data-subject-rights).
+
+### Tenants
+
+<a class="ui-shot" href="/screenshots/tenants.png"><img src="/screenshots/tenants.png" alt="The Tenants screen: a form that adds a record above two tenant records" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+Shown only to a caller with
+[platform authority](/getting-started/security/#looking-at-another-tenant) on top of the
+administrator role. It adds, renames and removes the tenant records of `/api/tenants`.
+A record gives a tenant key its display name and puts the tenant on the list that remote
+MCP tool discovery, the built-in retention fan-out and the quota usage metric read.
+Adding one creates no tenant. Removing one keeps the tenant and its data, but discovery
+no longer includes it, the metric stops reporting it, and retention sweeps it only if it
+has a policy of its own; the screen says so above the list. Discovery and retention
+always include the default tenant.
+Each row links to the tenant panel in [Settings](#settings) with the key filled in, for
+that tenant's provider bindings, egress and tool policy, and quota rules. A read-only view
+of another tenant offers no such link.
 
 ### Triggers
 

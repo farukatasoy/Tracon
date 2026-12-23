@@ -64,14 +64,14 @@ public sealed class DashboardTests(BrowserFixture browsers)
         await Expect(errors.GetByText("2 failed", new() { Exact = true })).ToBeVisibleAsync();
         await errors.GetByRole(AriaRole.Link, new() { Name = "Provider error", Exact = true }).ClickAsync();
 
-        var rows = session.Page.GetByRole(AriaRole.Group, new() { Name = "Runs" }).Locator("tbody tr");
+        var rows = session.Page.GetByRole(AriaRole.Group, new() { Name = "Runs", Exact = true }).Locator("tbody tr");
         await Expect(rows).ToHaveCountAsync(2);
-        await Expect(session.Page.GetByLabel("Error class")).ToHaveValueAsync("ProviderError");
+        await Expect(session.Page.GetByLabel("Error class", new() { Exact = true })).ToHaveValueAsync("ProviderError");
 
         // The address carries the whole filter: a new tab opens the same list.
         var other = await session.Page.Context.NewPageAsync();
         await other.GotoAsync(session.Page.Url);
-        await Expect(other.GetByRole(AriaRole.Group, new() { Name = "Runs" }).Locator("tbody tr")).ToHaveCountAsync(2);
+        await Expect(other.GetByRole(AriaRole.Group, new() { Name = "Runs", Exact = true }).Locator("tbody tr")).ToHaveCountAsync(2);
         await other.CloseAsync();
 
         // The plain Runs link opens the list without filters; back returns to the filtered one.
@@ -80,10 +80,10 @@ public sealed class DashboardTests(BrowserFixture browsers)
 
         await session.Page.GoBackAsync();
         await Expect(rows).ToHaveCountAsync(2);
-        await Expect(session.Page.GetByLabel("Error class")).ToHaveValueAsync("ProviderError");
+        await Expect(session.Page.GetByLabel("Error class", new() { Exact = true })).ToHaveValueAsync("ProviderError");
 
         await session.Page.GoBackAsync();
-        await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Dashboard" })).ToBeVisibleAsync();
+        await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Dashboard", Exact = true })).ToBeVisibleAsync();
     }
 
     private static async Task SeedRunAsync(IRunStore runs, DateTimeOffset startedAt, RunErrorClass? errorClass)

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, ownTenantHeaders, unwrap, unwrapAs } from '../lib/api';
 import { relativeTime } from '../lib/format';
@@ -39,15 +39,29 @@ import type { ModelProviderDescriptor } from '../lib/server-types';
  * `dotnet user-secrets`, an environment variable, or a key vault — never
  * through this screen.
  */
-export function TenantProviderPanel({ canAdminister }: { canAdminister: boolean }): ReactNode {
+export function TenantProviderPanel({
+  canAdminister,
+  initialTenantId,
+}: {
+  canAdminister: boolean;
+  /** The tenant a link to this panel named; the panel scrolls into view with it. */
+  initialTenantId?: string;
+}): ReactNode {
   const t = useT();
   const current = useQuery({
     queryKey: ['current-tenant'],
     queryFn: () => unwrap(client.GET('/api/tenants/current')),
     enabled: canAdminister,
   });
-  const [tenantId, setTenantId] = useState<string | null>(null);
+  const [tenantId, setTenantId] = useState<string | null>(initialTenantId ?? null);
   const effectiveTenantId = tenantId ?? current.data?.tenantId ?? '';
+  const keyField = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialTenantId !== undefined) {
+      keyField.current?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [initialTenantId]);
 
   // 🚨 Gated at the panel, not inside each section: BOTH subsections below read
   // an administrator-only endpoint, so a reader used to get two 403s rendered as
@@ -66,7 +80,7 @@ export function TenantProviderPanel({ canAdminister }: { canAdminister: boolean 
 
   return (
     <Panel title={t('tenantProviders.title')} className="lg:col-span-2">
-      <div className="border-b border-line p-4">
+      <div className="border-b border-line p-4" ref={keyField}>
         <Field label={t('tenantProviders.tenantId')} hint={t('tenantProviders.tenantIdHint')}>
           <TextInput
             value={effectiveTenantId}

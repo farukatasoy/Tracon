@@ -58,6 +58,9 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
 
     private const string SeededTriggerName = "helpdesk-webhook";
 
+    /// <summary>A tenant record the tenant records screenshot lists.</summary>
+    private const string SeededTenantName = "Northwind Traders";
+
     /// <summary>The stored Handoff workflow the topology screenshot opens: three agents and the edges between them.</summary>
     private const string SeededHandoffWorkflowName = "triage-desk";
 
@@ -129,6 +132,8 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
         ("triggers", "/triggers", SeededTriggerName),
         ("transfer", "/transfer", "Prepare the file"),
         ("audit", "/audit", "Audit"),
+        ("privacy", "/privacy", "Data subject id"),
+        ("tenants", "/tenants", SeededTenantName),
         ("diagnostics", "/diagnostics", "Diagnostics"),
         ("settings", "/settings", "Settings"),
     ];
@@ -176,6 +181,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
         await SeedKnowledgeAsync(host);
         await SeedPendingApprovalAsync(host);
         await SeedWaitingWorkflowRequestAsync(host);
+        await SeedTenantRecordsAsync(host);
 
         var directory = ResolveOutputDirectory();
         var write = string.Equals(
@@ -334,6 +340,15 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
             await EnsureSuccessAsync(client.PostAsJsonAsync(
                 $"{host.Prefix}/api/knowledge/{collection}/documents", new { sourceId = source, text }));
         }
+    }
+
+    /// <summary>Stores two tenant records, so the tenant records screen lists something.</summary>
+    private static async Task SeedTenantRecordsAsync(UiHost host)
+    {
+        using var client = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+
+        await EnsureSuccessAsync(client.PutAsJsonAsync("api/tenants/northwind", new { displayName = SeededTenantName }));
+        await EnsureSuccessAsync(client.PutAsJsonAsync("api/tenants/contoso", new { displayName = "Contoso" }));
     }
 
     /// <summary>

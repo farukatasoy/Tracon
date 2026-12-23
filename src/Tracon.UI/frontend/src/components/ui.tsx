@@ -707,7 +707,7 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
  * here, and your role does not reach it. The server is the enforcement; this is
  * only the explanation.
  */
-export function Unauthorized({ requires }: { requires: 'operator' | 'administrator' }): ReactNode {
+export function Unauthorized({ requires }: { requires: 'operator' | 'administrator' | 'platform' }): ReactNode {
   const t = useT();
 
   return (

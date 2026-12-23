@@ -19,6 +19,8 @@
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
     <!-- The playground form for a tool's request for input needs a real MCP server to ask it. -->
     <ProjectReference Include="../../src/Tracon.Mcp/Tracon.Mcp.csproj" />
+    <!-- PrivacyTests: erasure reaches SQL storage only. -->
+    <ProjectReference Include="../../src/Tracon.Sqlite/Tracon.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,6 +30,7 @@
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
     <!-- KnowledgeTests and the knowledge screenshot: a VectorData store in memory. -->
     <Compile Include="../Shared/VectorStore/*.cs" LinkBase="Shared/VectorStore" />
+    <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/TempSqliteDatabase.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <!--

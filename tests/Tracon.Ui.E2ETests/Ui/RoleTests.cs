@@ -61,4 +61,35 @@ public sealed class RoleTests(BrowserFixture browsers)
             await Expect(session.Page.GetByText("Nothing is recorded yet", new() { Exact = true }), $"/{path} showed an empty state to a reader instead of refusing.").ToHaveCountAsync(0);
         }
     }
+
+    [Fact]
+    public async Task An_administrator_without_platform_authority_sees_no_tenant_screen_and_sends_no_tenant_request()
+    {
+        // Tenants are separated and no Tracon.PlatformAdmin policy is registered: the signed-in administrator manages
+        // its own tenant only.
+        await using var host = await UiHost.StartAsync(
+            configureServices: services => TestAuthenticationHandler.Add(services)
+                .AddAuthorizationBuilder()
+                .AddPolicy(TraconPolicies.Admin, policy => policy.RequireAuthenticatedUser()),
+            configureTracon: static builder => builder.UseTenancy(static options => options.Enabled = true));
+
+        await using var session = await Session.OpenAsync(browsers, host);
+        var tenantRequests = new List<string>();
+        session.Page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath.EndsWith("/api/tenants", StringComparison.Ordinal))
+            {
+                tenantRequests.Add(request.Url);
+            }
+        };
+
+        await session.Page.GotoAsync($"{host.UiAddress}/tenants");
+        await Expect(session.Page.GetByTestId("unauthorized")).ToBeVisibleAsync();
+
+        var navigation = session.Page.GetByRole(AriaRole.Navigation, new() { Name = "Primary navigation", Exact = true });
+        // The administrator screens are offered; the installation-wide one is not.
+        await Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "Privacy", Exact = true })).ToBeVisibleAsync();
+        await Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "Tenants", Exact = true })).ToHaveCountAsync(0);
+        tenantRequests.ShouldBeEmpty();
+    }
 }

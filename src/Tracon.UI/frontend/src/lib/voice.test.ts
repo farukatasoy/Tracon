@@ -24,7 +24,12 @@ describe('voiceSubProtocols', () => {
     afterEach(() => setProtocol(null));
 
     it('offers the names the server reported', () => {
-      setProtocol({ targetTenantHeader: 'X-Acme-Target-Tenant', voiceSubProtocol: 'acme.voice.v1', voiceTokenSubProtocolPrefix: 'acme.token.' });
+      setProtocol({
+        targetTenantHeader: 'X-Acme-Target-Tenant',
+        voiceSubProtocol: 'acme.voice.v1',
+        voiceTokenSubProtocolPrefix: 'acme.token.',
+        unresolvedConversationsHeader: 'X-Acme-Unresolved-Conversations',
+      });
 
       expect(voiceSubProtocols(null)).toEqual(['acme.voice.v1']);
       expect(voiceSubProtocols('secret')).toEqual(['acme.voice.v1', 'acme.token.secret']);

@@ -6,7 +6,7 @@ sidebar:
   order: 1
 ---
 
-195 operations across 154 paths. This page is the shape they all share; the groups in
+196 operations across 155 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -316,8 +316,12 @@ library does not take on. A nullable enum is written once as nullable instead of
 nullable free-form value is written as `anyOf` instead of `oneOf` (a `null` matches both of
 its branches, and `oneOf` allows exactly one); a dictionary of free-form values names its
 value schema, so a TypeScript client types it as `{ [key: string]: unknown }` and not as
-`Record<string, never>`. Your own `AddOpenApi()` document shows the raw shapes the .NET
-generator writes. The transformer is a single file in the reference host,
+`Record<string, never>`, and the .NET client as `IDictionary<string, object>`. That covers
+the `additionalProperties` of messages, content and annotations and the arguments of a tool
+call, with exceptions among the tool call types: `ToolCallContentFunctionCallContent.arguments`,
+`AIContentMcpServerToolCallContent.arguments` and six `additionalProperties` members are
+written as `{}`, so TypeScript types them `unknown` and the .NET client `object`. Your own
+`AddOpenApi()` document shows the raw shapes the .NET generator writes. The transformer is a single file in the reference host,
 `samples/Tracon.Api/OpenApi/PublishedDocumentCorrections.cs`; copy it if you publish the
 document or generate a client from it.
 

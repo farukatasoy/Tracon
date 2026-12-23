@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
 using Microsoft.OpenApi;
 using Tracon.Api;
 
@@ -71,7 +72,7 @@ public sealed class PublishedDocumentCorrectionsTests
     }
 
     [Fact]
-    public void A_nullable_object_member_that_is_not_a_json_element_dictionary_is_left_alone()
+    public void A_nullable_object_member_that_is_not_a_free_form_dictionary_is_left_alone()
     {
         var holder = new OpenApiSchema
         {
@@ -214,13 +215,19 @@ public sealed class PublishedDocumentCorrectionsTests
     [InlineData(typeof(IReadOnlyDictionary<string, JsonElement>), true)]
     [InlineData(typeof(IDictionary<string, JsonElement>), true)]
     [InlineData(typeof(Dictionary<string, JsonElement>), true)]
+    [InlineData(typeof(IReadOnlyDictionary<string, object>), true)]
+    [InlineData(typeof(IDictionary<string, object>), true)]
+    [InlineData(typeof(Dictionary<string, object>), true)]
+    [InlineData(typeof(AdditionalPropertiesDictionary), true)]
+    [InlineData(typeof(AdditionalPropertiesDictionary<string>), false)]
     [InlineData(typeof(IReadOnlyDictionary<string, string>), false)]
-    [InlineData(typeof(IReadOnlyDictionary<string, object>), false)]
     [InlineData(typeof(IReadOnlyDictionary<int, JsonElement>), false)]
+    [InlineData(typeof(IDictionary<int, object>), false)]
     [InlineData(typeof(List<JsonElement>), false)]
+    [InlineData(typeof(object), false)]
     [InlineData(typeof(string), false)]
-    public void Only_a_string_keyed_dictionary_of_json_elements_is_a_free_form_dictionary(Type type, bool expected)
-        => PublishedDocumentCorrections.IsJsonElementDictionary(type).ShouldBe(expected);
+    public void Only_a_string_keyed_dictionary_of_any_json_value_is_a_free_form_dictionary(Type type, bool expected)
+        => PublishedDocumentCorrections.IsFreeFormDictionary(type).ShouldBe(expected);
 
     private static OpenApiOperation Operation(string operationId, params (string Status, Dictionary<string, OpenApiMediaType> Content)[] responses)
     {

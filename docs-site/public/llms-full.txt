@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-195-operation HTTP reference.
+196-operation HTTP reference.
 
 ## Embedding points
 
@@ -2854,6 +2854,8 @@ builder.Services.AddSingleton<IDataSubjectResolver, MyResolver>();
 
 Without a resolver registered, both endpoints return `409` — never a silent empty
 result that could be misread as "already erased".
+
+The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL storage.
 
 ```bash
 curl 'http://localhost:5081/tracon/api/data-subjects/user-42/export'
@@ -8821,8 +8823,8 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Stored definitions are versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 195 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
-| **Console** | 32 screens embedded when you add `Tracon.UI` and call `UseUI()` |
+| **HTTP API** | 196 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **Console** | 34 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
 | **Governance** | Roles, scoped API keys, tenancy, approvals, guards, quotas, retention, webhooks, and audit |
@@ -9839,6 +9841,10 @@ secrets by default. Tenants count as separated when `UseTenancy()` turns resolut
 itself (ABP, Finbuckle, its own claim) is held to the same rule. A single-tenant
 installation needs no new policy.
 
+`GET /api/meta` reports the answer for the caller as `roles.canAdministerPlatform`, true only
+with the Admin level as well. The console offers its
+[Tenants screen](/ui/#tenants) only then.
+
 ### Looking at another tenant
 
 A platform operator often has to look at a customer's failed run, its event stream or its
@@ -9973,10 +9979,11 @@ derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins ov
 `tracon.client_call_withheld` event in `GET /api/runs/{id}/events` is a stored name, not a wire name.
 
 Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
-(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let
-in, and the console reads them there. Webhook receivers and inbound trigger senders do not call that endpoint, so
-change their header names when you rename the installation. Keys issued before a rename keep working; read
-[Your own bearer token](#your-own-bearer-token) if your host has its own bearer authentication.
+(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`, `unresolvedConversationsHeader`) to a
+caller the other endpoints would let in, and the console reads them there. Webhook receivers and inbound trigger
+senders do not call that endpoint, so change their header names when you rename the installation. Keys issued before
+a rename keep working; read [Your own bearer token](#your-own-bearer-token) if your host has its own bearer
+authentication.
 
 ## Two deliberate exemptions
 
@@ -22815,6 +22822,7 @@ your architecture permits.
 | `404 model_not_found` | The selected Tracon agent does not resolve |
 | `422` | A Tracon content guard, the run budget (`run_budget_exceeded`), a loop that ended unsatisfied (`loop_unsatisfied`), an answer that is not the structured response the agent asked for (`structured_response_invalid`), an answer cut at the output token limit (`output_truncated`), an answer the provider's filter left empty (`content_filtered`), a file the model's API cannot send (`attachment_unsupported`) or the idempotency contract rejected the request |
 | `429` | A rate or quota boundary was reached |
+| `501` | The request carried `Idempotency-Key` and idempotency support is disabled on this server. Nothing ran and nothing was stored; send the request without the header |
 | `502` | The configured upstream provider failed. A run that ended at a stop of its own is a `422` |
 
 Use the management run API when you need Tracon-specific controls such as
@@ -31163,7 +31171,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-195 operations across 154 paths. This page is the shape they all share; the groups in
+196 operations across 155 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -31473,8 +31481,12 @@ library does not take on. A nullable enum is written once as nullable instead of
 nullable free-form value is written as `anyOf` instead of `oneOf` (a `null` matches both of
 its branches, and `oneOf` allows exactly one); a dictionary of free-form values names its
 value schema, so a TypeScript client types it as `{ [key: string]: unknown }` and not as
-`Record<string, never>`. Your own `AddOpenApi()` document shows the raw shapes the .NET
-generator writes. The transformer is a single file in the reference host,
+`Record<string, never>`, and the .NET client as `IDictionary<string, object>`. That covers
+the `additionalProperties` of messages, content and annotations and the arguments of a tool
+call, with exceptions among the tool call types: `ToolCallContentFunctionCallContent.arguments`,
+`AIContentMcpServerToolCallContent.arguments` and six `additionalProperties` members are
+written as `{}`, so TypeScript types them `unknown` and the .NET client `object`. Your own
+`AddOpenApi()` document shows the raw shapes the .NET generator writes. The transformer is a single file in the reference host,
 `samples/Tracon.Api/OpenApi/PublishedDocumentCorrections.cs`; copy it if you publish the
 document or generate a client from it.
 
@@ -32378,7 +32390,8 @@ form. This matrix shows where a change can originate.
 | Remote MCP server record | Manage | Manage | May seed or configure | Stored records refer to secret configuration keys, never secret values |
 | Agent exposure as MCP or A2A | No | No | Explicit allowlist in `UseMcpServer()` or `UseA2A()` | External exposure is a deployment decision |
 | Quota, API key, webhook, and retention policy | Settings panels | Manage | Supply defaults and secrets | Stored secrets are always references to configuration keys |
-| Tenant | Show current tenant | Register and manage | Select resolver with `UseTenancy()` | There is no tenant-management screen |
+| Tenant | Records on the Tenants screen, with platform authority | Register and manage | Select resolver with `UseTenancy()` | A record names a tenant and lists it for MCP discovery, retention and quota metrics; it creates none |
+| Data subject export and erasure | Privacy screen | Export, preview and erase | Register an `IDataSubjectResolver` | Needs SQL storage; the audit trail is kept |
 | Authorization policy and role binding | Reflect effective access | No | ASP.NET Core configuration | Tracon stores no users or role assignments |
 | Diagnostics endpoint | Use when present | Read when present | Enable in `MapTracon()` options | Off by default |
 | Theme and language | Change locally | N/A | N/A | Browser preference; server messages stay English |
@@ -32425,7 +32438,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 195 management and OpenAI-compatible
+The generated HTTP reference contains 196 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -41906,8 +41919,9 @@ table row is about 32 px tall.
 
 Navigation is split by the job you are doing. **Operate** holds what the airspace
 is doing right now — dashboard, playground, runs, sessions, approvals, jobs,
-evaluations, audit, diagnostics. **Configure** holds what is allowed to fly —
-agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer, settings.
+evaluations, audit, privacy, diagnostics. **Configure** holds what is allowed to fly —
+agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer,
+tenants, settings.
 
 There is one accent colour. Everything else that is coloured is a status, and the
 same status is the same colour on every screen:
@@ -42536,6 +42550,42 @@ the quota section reads and writes the rules of the tenant typed in the panel th
 `/api/tenants/{tenantId}/quotas`, as the operator's own tenant, so a platform operator sets another
 tenant's limit even while the console visits a tenant read-only. Skill script grants sit on the
 Skills screen, next to the content they allow.
+
+### Privacy
+
+<a class="ui-shot" href="/screenshots/privacy.png"><img src="/screenshots/privacy.png" alt="The Privacy screen: a data subject id with Export, Preview erasure and Delete" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+For the administrator role. **Export** downloads one data subject's content as one JSON
+document and says for how many sessions the conversation could not be read. Erasure is
+three steps: type the id, **Preview erasure** for the row counts per table, then
+**Delete** and type the id once more. **Delete** stays closed until the id on the screen
+was previewed. The preview links the subject's runs that are still in progress; the
+server refuses to erase while one is, and only then does a separate **Delete anyway**
+box appear. It is for a run row that a crashed process left behind. The answer stays on
+the screen and downloads as JSON: keep it, because the same request again counts 0.
+
+While you [look at another tenant](#looking-at-another-tenant), the confirmation names
+that tenant, and in a read-only view only **Export** works. Erasure does not reach the
+knowledge base or an agent's [file memory](/guides/context-and-memory/). Both endpoints
+need a registered `IDataSubjectResolver`; see
+[Data subject rights](/concepts/governance/#data-subject-rights).
+
+### Tenants
+
+<a class="ui-shot" href="/screenshots/tenants.png"><img src="/screenshots/tenants.png" alt="The Tenants screen: a form that adds a record above two tenant records" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+Shown only to a caller with
+[platform authority](/getting-started/security/#looking-at-another-tenant) on top of the
+administrator role. It adds, renames and removes the tenant records of `/api/tenants`.
+A record gives a tenant key its display name and puts the tenant on the list that remote
+MCP tool discovery, the built-in retention fan-out and the quota usage metric read.
+Adding one creates no tenant. Removing one keeps the tenant and its data, but discovery
+no longer includes it, the metric stops reporting it, and retention sweeps it only if it
+has a policy of its own; the screen says so above the list. Discovery and retention
+always include the default tenant.
+Each row links to the tenant panel in [Settings](#settings) with the key filled in, for
+that tenant's provider bindings, egress and tool policy, and quota rules. A read-only view
+of another tenant offers no such link.
 
 ### Triggers
 

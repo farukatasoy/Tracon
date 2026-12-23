@@ -94,7 +94,7 @@ describe('TransferScreen import', () => {
       },
     ]);
 
-    renderScreen(<TransferScreen meta={{ ...testMeta, roles: { canRead: true, ...roles } }} />);
+    renderScreen(<TransferScreen meta={{ ...testMeta, roles: { ...testMeta.roles, ...roles } }} />);
   }
 
   it('checks the file as a dry run and sends the JSON as it was read', async () => {
@@ -209,7 +209,7 @@ describe('TransferScreen import', () => {
       },
     ]);
 
-    renderScreen(<TransferScreen meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: true } }} />);
+    renderScreen(<TransferScreen meta={testMeta} />);
 
     const user = userEvent.setup();
 

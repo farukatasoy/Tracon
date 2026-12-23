@@ -59,7 +59,7 @@ internal static class DateInputSweep
     /// </summary>
     public static readonly IReadOnlyList<DateInput> Inputs =
     [
-        new("GET", "/runs", "startedAfter", null),
+        new("GET", "/runs", "startedAfter", "startedBefore"),
         new("GET", "/stats", "startedAfter", null),
         new("GET", "/tools/usage", "startedAfter", null),
         new("GET", "/stats/timeseries", "from", "to"),

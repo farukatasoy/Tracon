@@ -358,7 +358,7 @@ describe('McpScreen changing a stored server', () => {
   it('offers no edit or switch to a reader', async () => {
     restoreFetch = installApiMock([fixture('GET', 'api/mcp-servers', [server])]);
 
-    renderScreen(<McpScreen meta={{ ...testMeta, roles: { canRead: true, canOperate: false, canAdminister: false } }} />);
+    renderScreen(<McpScreen meta={{ ...testMeta, roles: { canRead: true, canOperate: false, canAdminister: false, canAdministerPlatform: false } }} />);
 
     await screen.findByText('search');
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();

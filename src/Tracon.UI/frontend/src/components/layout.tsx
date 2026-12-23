@@ -62,7 +62,7 @@ export function Layout({ meta, children }: { meta: Meta; children: ReactNode }):
 
   // A hidden nav item is a UX courtesy, not a security boundary: the server
   // is still the only real enforcement.
-  const groups = visibleNavigation(meta.roles.canAdminister);
+  const groups = visibleNavigation(meta.roles);
 
   return (
     <div className="flex min-h-screen">

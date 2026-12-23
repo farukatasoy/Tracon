@@ -164,6 +164,7 @@ public sealed class JobWorkerScheduleAttributionTests
             services.AddSingleton<IEvalStore>(evals ?? new InMemoryEvalStore());
             services.AddSingleton<IAgentCatalog>(new EmptyCatalog());
             services.AddSingleton<IAgentDefinitionStore>(new NoDefinitions());
+            services.AddSingleton(new AgentDefinitionLookup([]));
         });
 
     private static async Task SuiteAsync(InMemoryEvalStore evals)

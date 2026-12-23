@@ -6,6 +6,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Tracon;
 
+/// <summary>A caller of the discovery endpoint the data endpoints would admit, and the Tracon credential it presented.</summary>
+/// <param name="ApiKey">The API key that authenticated the request; <see langword="null"/> without one.</param>
+/// <param name="StaticToken">Whether the static token authenticated the request.</param>
+internal readonly record struct MetaCaller(ApiKeyRecord? ApiKey, bool StaticToken);
+
 /// <summary>
 /// Decides whether the caller of the discovery endpoint would be let through by the data endpoints.
 /// </summary>
@@ -55,11 +60,11 @@ internal sealed class MetaCallerIdentity
         _rolePoliciesRegistered = roles.AllRegistered;
     }
 
-    /// <summary>Tells whether the data endpoints would admit the caller of <paramref name="httpContext"/>.</summary>
+    /// <summary>Identifies the caller of <paramref name="httpContext"/> when the data endpoints would admit it.</summary>
     /// <param name="httpContext">The request.</param>
-    /// <returns><see langword="true"/> for a known caller; <see langword="false"/> otherwise, and when a check failed.</returns>
+    /// <returns>The known caller; <see langword="null"/> for any other caller, and when a check failed.</returns>
     /// <exception cref="OperationCanceledException">When the request was aborted.</exception>
-    public async ValueTask<bool> IsKnownAsync(HttpContext httpContext)
+    public async ValueTask<MetaCaller?> IdentifyAsync(HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
@@ -80,16 +85,16 @@ internal sealed class MetaCallerIdentity
                     "The caller of the meta endpoint could not be identified, so the version and the store names were " +
                     "left out of the answer.");
 
-            return false;
+            return null;
         }
     }
 
-    private async ValueTask<bool> JudgeAsync(HttpContext httpContext)
+    private async ValueTask<MetaCaller?> JudgeAsync(HttpContext httpContext)
     {
         // The data endpoints refuse a remote caller outright while remote access is off.
         if (!_allowRemoteAccess && !LoopbackGuard.IsLocalRequest(httpContext))
         {
-            return false;
+            return null;
         }
 
         // The policy runs before the bearer layer on every data endpoint; a token or a key never stands in for it.
@@ -104,7 +109,7 @@ internal sealed class MetaCallerIdentity
                 || services.GetService<IPolicyEvaluator>() is not { } evaluator
                 || await policies.GetPolicyAsync(_authorizationPolicy).ConfigureAwait(false) is not { } policy)
             {
-                return false;
+                return null;
             }
 
             var authentication = await evaluator.AuthenticateAsync(policy, httpContext).ConfigureAwait(false);
@@ -114,58 +119,64 @@ internal sealed class MetaCallerIdentity
 
             if (!decision.Succeeded)
             {
-                return false;
+                return null;
             }
         }
 
         var header = httpContext.Request.Headers.Authorization.ToString();
 
-        if (_authToken is not null)
-        {
-            if (header.Length == 0)
-            {
-                return false;
-            }
-
-            return BearerTokenValidator.IsValid(header, _authToken)
-                   || await IsValidApiKeyAsync(httpContext, header).ConfigureAwait(false);
-        }
-
-        if (_authorizationPolicy is not null)
-        {
-            return true;
-        }
-
         if (header.Length > 0)
         {
+            if (_authToken is not null && BearerTokenValidator.IsValid(header, _authToken))
+            {
+                return new MetaCaller(ApiKey: null, StaticToken: true);
+            }
+
             // The host's own credential (a JWT its scheme read from the same header) is treated as no header, as the
-            // filter treats it; a value shaped like a key stays a key and must be one.
+            // filter treats it; a value shaped like a key stays a key and must be one, also beside a policy: the key's
+            // scopes, not the principal's rights, then decide what the routes allow.
             var anyCase = BearerTokenValidator.TryExtractTokenAnyCase(header);
 
             if (!TraconEndpointFilter.IsHostCredential(httpContext, anyCase))
             {
-                return await IsValidApiKeyAsync(httpContext, header).ConfigureAwait(false);
+                return await IdentifyApiKeyAsync(httpContext, header).ConfigureAwait(false) is { } record
+                    ? new MetaCaller(record, StaticToken: false)
+                    : null;
             }
 
             // Judged below exactly like a request with no header, as the filter judges it.
+        }
+
+        if (_authToken is not null)
+        {
+            return null;
+        }
+
+        var withoutCredential = new MetaCaller(ApiKey: null, StaticToken: false);
+
+        if (_authorizationPolicy is not null)
+        {
+            return withoutCredential;
         }
 
         // No credential and no authentication method: the anonymous guard decides. A remote request is checked here
         // without calling the guard, which marks the response for its own refusal.
         if (!LoopbackGuard.IsLocalRequest(httpContext))
         {
-            return _rolePoliciesRegistered && httpContext.User.Identity?.IsAuthenticated == true;
+            return _rolePoliciesRegistered && httpContext.User.Identity?.IsAuthenticated == true ? withoutCredential : null;
         }
 
-        return AnonymousAccessGuard.Check(httpContext, authorizationPolicyConfigured: false, _rolePoliciesRegistered) is null;
+        return AnonymousAccessGuard.Check(httpContext, authorizationPolicyConfigured: false, _rolePoliciesRegistered) is null
+            ? withoutCredential
+            : null;
     }
 
-    private static async ValueTask<bool> IsValidApiKeyAsync(HttpContext httpContext, string header)
+    private static async ValueTask<ApiKeyRecord?> IdentifyApiKeyAsync(HttpContext httpContext, string header)
     {
         if (BearerTokenValidator.TryExtractToken(header) is not { } candidate
             || httpContext.RequestServices.GetService<IApiKeyStore>() is not { } store)
         {
-            return false;
+            return null;
         }
 
         var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -178,6 +189,8 @@ internal sealed class MetaCallerIdentity
         return record is not null
                && TraconEndpointFilter.CheckTenantValueFormat(httpContext) is null
                && TraconEndpointFilter.CheckTenantHeaderConflict(httpContext, record) is null
-               && TraconEndpointFilter.CheckKeyTenantAllowed(httpContext, record) is null;
+               && TraconEndpointFilter.CheckKeyTenantAllowed(httpContext, record) is null
+            ? record
+            : null;
     }
 }

@@ -154,7 +154,7 @@ describe('RunDetailScreen workflow resume', () => {
   ])('gives the run page of the route table the role of %s', async (_name, canOperate) => {
     const seen = { checkpoints: 0, tools: 0 };
     restoreFetch = installApiMock(routes(runRecord(), { seen }));
-    const meta = { ...testMeta, roles: { canRead: true, canOperate, canAdminister: false } };
+    const meta = { ...testMeta, roles: { canRead: true, canOperate, canAdminister: false, canAdministerPlatform: false } };
     const page = consoleRoutes(meta).find((route) => route.pattern === 'runs/:id');
 
     renderScreen(<>{page?.render({ id: runId })}</>);

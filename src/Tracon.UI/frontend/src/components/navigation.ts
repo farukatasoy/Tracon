@@ -47,6 +47,8 @@ export interface NavItem {
   english: string;
   icon: (props: { className?: string }) => ReactNode;
   adminOnly?: boolean;
+  /** Shown only to a caller with platform authority on top of the administrator role. */
+  platformOnly?: boolean;
 }
 
 export interface NavGroup {
@@ -67,6 +69,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { path: 'evals', label: 'nav.evals', english: 'Evals', icon: EvalsIcon },
       { path: 'experiments', label: 'nav.experiments', english: 'Experiments', icon: ExperimentsIcon },
       { path: 'audit', label: 'nav.audit', english: 'Audit', icon: AuditIcon, adminOnly: true },
+      { path: 'privacy', label: 'nav.privacy', english: 'Privacy', icon: AuditIcon, adminOnly: true },
       {
         path: 'diagnostics',
         label: 'nav.diagnostics',
@@ -88,15 +91,28 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { path: 'mcp', label: 'nav.mcp', english: 'MCP', icon: McpIcon },
       { path: 'triggers', label: 'nav.triggers', english: 'Triggers', icon: TriggersIcon, adminOnly: true },
       { path: 'transfer', label: 'nav.transfer', english: 'Transfer', icon: TransferIcon },
+      { path: 'tenants', label: 'nav.tenants', english: 'Tenants', icon: SettingsIcon, platformOnly: true },
       { path: 'settings', label: 'nav.settings', english: 'Settings', icon: SettingsIcon },
     ],
   },
 ];
 
-/** The groups a role may see. Hiding is a courtesy; the server enforces. */
-export function visibleNavigation(canAdminister: boolean): NavGroup[] {
+/** What the caller's rights allow to be shown. Hiding is a courtesy; the server enforces. */
+export interface NavRights {
+  canAdminister: boolean;
+  canAdministerPlatform: boolean;
+}
+
+export function isNavItemVisible(item: NavItem, rights: NavRights): boolean {
+  return (
+    (item.adminOnly !== true || rights.canAdminister) && (item.platformOnly !== true || rights.canAdministerPlatform)
+  );
+}
+
+/** The groups a role may see. */
+export function visibleNavigation(rights: NavRights): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     group: group.group,
-    items: group.items.filter((item) => item.adminOnly !== true || canAdminister),
+    items: group.items.filter((item) => isNavItemVisible(item, rights)),
   }));
 }
