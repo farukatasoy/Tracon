@@ -1393,9 +1393,7 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.Users_that_differ_only_in_lett
 Tracon.Testing.Contracts.Storage.RunStoreContract.Experiment_results_of_variants_that_differ_only_in_case_are_listed_apart() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_return_value_is_the_run_a_read_reports() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_return_value_carries_the_continuation_link_the_row_kept() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.Culture_round_trips_and_is_null_when_none_was_requested() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.A_second_write_without_a_culture_keeps_the_queued_rows_culture() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.ClaimOrphanedRunsAsync_reports_the_culture_on_the_claimed_record() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.A_run_keeps_its_requested_culture() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ClaimOrphanedRunsAsync_takes_only_a_threshold_inside_the_range() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.SessionStoreContract.Owners_that_differ_only_in_letter_case_are_two_owners() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.SessionStoreContract.A_read_by_identifier_answers_with_the_identifier_the_store_holds() -> System.Threading.Tasks.Task!
@@ -1616,7 +1614,4 @@ override Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.Cancellabl
 override Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.WroteAnythingAsync() -> System.Threading.Tasks.ValueTask<bool>
 override sealed Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.CreateStoreAsync() -> System.Threading.Tasks.ValueTask<Tracon.IVectorSearchStore!>
 Tracon.Testing.Contracts.Storage.RunStoreContract.Query_filters_by_error_class() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.Query_for_the_unknown_error_class_includes_failed_runs_without_a_class_and_no_other_status() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.Query_applies_an_exclusive_start_upper_bound() -> System.Threading.Tasks.Task!
-Tracon.Testing.Contracts.Storage.RunStoreContract.Error_class_totals_of_the_statistics_match_the_runs_the_list_returns() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Error_class_filter_does_not_return_another_tenants_runs() -> System.Threading.Tasks.Task!

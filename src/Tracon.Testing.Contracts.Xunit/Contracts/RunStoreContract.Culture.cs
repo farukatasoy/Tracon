@@ -7,8 +7,10 @@ namespace Tracon.Testing.Contracts.Storage;
 public abstract partial class RunStoreContract
 {
     [Fact]
-    public async Task Culture_round_trips_and_is_null_when_none_was_requested()
+    public async Task A_run_keeps_its_requested_culture()
     {
+        AmbientTenant.TenantId = TenantA;
+
         var withCulture = TraconId.NewId();
         var without = TraconId.NewId();
 
@@ -23,11 +25,7 @@ public abstract partial class RunStoreContract
 
         listed.Single(record => record.Id == withCulture).Culture.ShouldBe("tr-TR");
         listed.Single(record => record.Id == without).Culture.ShouldBeNull();
-    }
 
-    [Fact]
-    public async Task A_second_write_without_a_culture_keeps_the_queued_rows_culture()
-    {
         // The queued row holds what the caller asked for; the write that starts the run may not know it.
         var promoted = TraconId.NewId();
         var restarted = TraconId.NewId();
@@ -41,22 +39,16 @@ public abstract partial class RunStoreContract
         second.Culture.ShouldBe("tr", "the return value says what the row holds");
         (await Store.GetRunAsync(promoted)).ShouldNotBeNull().Culture.ShouldBe("tr");
         (await Store.GetRunAsync(restarted)).ShouldNotBeNull().Culture.ShouldBe("tr");
-    }
 
-    [Fact]
-    public async Task ClaimOrphanedRunsAsync_reports_the_culture_on_the_claimed_record()
-    {
-        // The claim reads through its own column list; the continuation the reconciler queues copies this value.
-        AmbientTenant.TenantId = TenantA;
+        // The orphan claim reads through its own column list; the continuation the reconciler queues copies this value.
+        var orphan = TraconId.NewId();
 
-        var runId = TraconId.NewId();
-
-        await Store.StartRunAsync(TestData.Run(runId) with { StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10), Culture = "tr" });
+        await Store.StartRunAsync(TestData.Run(orphan) with { StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10), Culture = "tr" });
 
         await LetTheMarkAgeAsync();
 
         var claimed = await Store.ClaimOrphanedRunsAsync(staleAfter: OrphanThreshold, max: 10);
 
-        claimed.Single(record => record.Id == runId).Culture.ShouldBe("tr");
+        claimed.Single(record => record.Id == orphan).Culture.ShouldBe("tr");
     }
 }
