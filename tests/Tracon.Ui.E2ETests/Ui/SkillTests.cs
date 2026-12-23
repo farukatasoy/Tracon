@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Playwright;
@@ -177,6 +178,37 @@ public sealed class SkillTests(BrowserFixture browsers)
         {
             root.Delete(recursive: true);
         }
+    }
+
+    /// <summary>
+    /// A grant may end: an expiry in the past is not sent, and a future one reaches the server as the moment the field
+    /// names, read in the browser's own time zone.
+    /// </summary>
+    [Fact]
+    public async Task A_grant_with_an_expiry_ends_when_the_form_says()
+    {
+        await using var host = await StartWithScriptsAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+        await SaveSkillAsync(api, "echo reviewed-v1");
+
+        var review = await ReviewAsync(session, host);
+        var expires = review.GetByLabel("Expires");
+        var grant = review.GetByRole(AriaRole.Button, new() { Name = "Grant", Exact = true });
+
+        await expires.FillAsync("2000-01-01T10:00");
+        await Expect(review.GetByText("The expiry must be in the future.", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(grant).ToBeDisabledAsync();
+
+        var ahead = DateTime.Today.AddDays(7).AddHours(12);
+        await expires.FillAsync(ahead.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture));
+        await grant.ClickAsync();
+
+        await Expect(session.Page.Locator("tr").Filter(new() { HasText = PinSkill })).ToBeVisibleAsync();
+        var grants = await api.GetFromJsonAsync<JsonElement>("api/skill-script-grants");
+        grants.GetArrayLength().ShouldBe(1);
+        grants[0].GetProperty("expiresAt").GetDateTimeOffset().LocalDateTime.ShouldBe(ahead);
+        await Expect(session.Page.GetByRole(AriaRole.Cell, new() { Name = "never", Exact = true })).ToHaveCountAsync(0);
     }
 
     private static Task<UiHost> StartWithScriptsAsync()

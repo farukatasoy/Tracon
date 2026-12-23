@@ -23,10 +23,12 @@ import {
 import { TranscriptView } from '../components/transcript';
 import { BranchButton } from '../components/branch-button';
 import { SessionWorkspaceTab } from './session-workspace-tab';
+import { SessionAttachmentsTab } from './session-attachments-tab';
+import { SessionVoiceTab, useSessionVoice } from './session-voice-tab';
 
-type Tab = 'history' | 'state' | 'workspace';
+type Tab = 'history' | 'attachments' | 'voice' | 'state' | 'workspace';
 
-export function SessionDetailScreen({ id }: { id: string }): ReactNode {
+export function SessionDetailScreen({ id, canOperate = false }: { id: string; canOperate?: boolean }): ReactNode {
   const t = useT();
   const plural = usePlural();
   const [tab, setTab] = useState<Tab>('history');
@@ -43,6 +45,7 @@ export function SessionDetailScreen({ id }: { id: string }): ReactNode {
     queryFn: () =>
       unwrap(client.GET('/api/runs', { params: { query: { sessionId: id } } })) as Promise<RunRecord[]>,
   });
+  const voice = useSessionVoice(id, 0);
 
   // 🚨 The header stays put through both. A screen that replaces itself with
   // a bare skeleton loses its own identity while loading, and one that replaces
@@ -77,6 +80,9 @@ export function SessionDetailScreen({ id }: { id: string }): ReactNode {
   // one; the old hand-written type trusted the same assumption.
   const messages = detail.messages as ChatMessage[] | null;
   const folds = messages === null ? [] : foldMessages(messages, detail.pendingRequestIds);
+  // A list that failed gets its tab too: hiding it would hide the failure. `errorUpdateCount`, not `isError`: opening
+  // the tab reads the list again, and while that read is in flight the error is cleared, which would remove the tab.
+  const hasVoice = voice.errorUpdateCount > 0 || (voice.data?.length ?? 0) > 0;
 
   return (
     <>
@@ -181,6 +187,20 @@ export function SessionDetailScreen({ id }: { id: string }): ReactNode {
               </Panel>
             ),
           },
+          {
+            id: 'attachments',
+            label: t('sessionDetail.attachments'),
+            render: () => <SessionAttachmentsTab sessionId={detail.id} canOperate={canOperate} />,
+          },
+          ...(hasVoice
+            ? [
+                {
+                  id: 'voice' as const,
+                  label: t('sessionDetail.voice'),
+                  render: () => <SessionVoiceTab sessionId={detail.id} />,
+                },
+              ]
+            : []),
           {
             // Its own query runs only while the tab is open: the history tab asks nothing more of the server.
             id: 'workspace',

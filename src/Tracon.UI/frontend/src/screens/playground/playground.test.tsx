@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock, sseFixture, sseFrame, sseResponse } from '../../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../../test/render';
+import { act, fireEvent, renderScreen, screen, waitFor } from '../../test/render';
 import { PlaygroundScreen } from '../playground';
 
 const agents = [{ name: 'support', displayName: 'Support' }];
@@ -574,5 +574,138 @@ describe('PlaygroundScreen', () => {
     expect(await screen.findByText('Earlier question')).toBeTruthy();
 
     window.history.pushState(null, '', '/');
+  });
+});
+
+describe('PlaygroundScreen token estimate', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    restoreFetch();
+  });
+
+  /** A text of `length` characters that begins with `head`. */
+  function textOf(length: number, head = 'a'): string {
+    return head + 'x'.repeat(length - head.length);
+  }
+
+  function estimate(promptTokens: number, wouldBeRejected = false) {
+    return { promptTokens, contextWindowTokens: 128_000, allowedPromptTokens: 100_000, wouldBeRejected };
+  }
+
+  /**
+   * Opens the composer with real time, then holds time: the pause before an estimate is stepped, never waited for.
+   */
+  async function openComposer(answer: (message: string) => unknown) {
+    const asked: string[] = [];
+    let detailRead = false;
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/agents', agents),
+      {
+        method: 'GET',
+        pattern: 'api/agents/:name',
+        handler: () => {
+          detailRead = true;
+
+          return agentDetail;
+        },
+      },
+      {
+        method: 'POST',
+        pattern: 'api/agents/:name/estimate',
+        handler: (_params, _url, body) => {
+          const message = (body as { message: string }).message;
+          asked.push(message);
+
+          return answer(message);
+        },
+      },
+    ]);
+
+    renderScreen(<PlaygroundScreen name="support" />);
+    const input = await screen.findByTestId('playground-input');
+    await waitFor(() => expect(detailRead).toBe(true));
+    await screen.findByRole('option', { name: 'Support' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const type = (value: string) => fireEvent.change(input, { target: { value } });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    return { asked, type, pass };
+  }
+
+  it('asks nothing for a text of up to 2000 characters', async () => {
+    const { asked, type, pass } = await openComposer(() => estimate(1));
+
+    type(textOf(2000));
+    await pass(10_000);
+
+    expect(asked).toEqual([]);
+    expect(screen.queryByTestId('token-estimate')).toBeNull();
+  });
+
+  it('asks once, a second after the last keystroke, and says the count is an estimate', async () => {
+    const { asked, type, pass } = await openComposer(() => estimate(734));
+
+    type(textOf(2001, 'first'));
+    await pass(999);
+    type(textOf(2002, 'second'));
+    await pass(999);
+    expect(asked).toEqual([]);
+
+    await pass(1);
+    await pass(100);
+
+    expect(asked).toEqual([textOf(2002, 'second')]);
+    expect(screen.getByTestId('token-estimate').textContent).toBe(
+      'This message: about 734 tokens (estimate) of 100,000 allowed.',
+    );
+    await pass(10_000);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('never shows the answer for a text that has changed since', async () => {
+    let release: (value: unknown) => void = () => {};
+    const { asked, type, pass } = await openComposer((message) =>
+      message.startsWith('old') ? new Promise((resolve) => (release = resolve)) : estimate(200),
+    );
+
+    type(textOf(2001, 'old'));
+    await pass(1000);
+    expect(asked).toHaveLength(1);
+
+    type(textOf(2001, 'new'));
+    release(estimate(999));
+    await pass(100);
+    expect(screen.queryByTestId('token-estimate')).toBeNull();
+
+    await pass(1000);
+    await pass(100);
+    expect(screen.getByTestId('token-estimate').textContent).toContain('about 200 tokens');
+  });
+
+  it('warns when the estimate is over what the model allows', async () => {
+    const { type, pass } = await openComposer(() => estimate(150_000, true));
+
+    type(textOf(2001));
+    await pass(1000);
+    await pass(100);
+
+    expect(screen.getByTestId('token-estimate').textContent).toBe(
+      'This message: about 150,000 tokens (estimate), over the 100,000 the model allows.',
+    );
+  });
+
+  it('says why when no estimate can be made', async () => {
+    const { type, pass } = await openComposer(
+      () => new Response(JSON.stringify({ title: 'Agent has no model binding' }), { status: 400 }),
+    );
+
+    type(textOf(2001));
+    await pass(1000);
+    await pass(100);
+
+    expect(screen.getByTestId('token-estimate').textContent).toContain('Agent has no model binding');
   });
 });

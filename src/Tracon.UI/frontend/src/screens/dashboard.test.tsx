@@ -209,3 +209,154 @@ describe('DashboardScreen', () => {
     expect(screen.queryByText('Nothing needs attention.')).toBeNull();
   });
 });
+
+/**
+ * The alert strip over `unpriced` runs without a price; the button fills `priced` of them. `held` keeps the fill
+ * unanswered until the test lets it go.
+ */
+function costRoutes(
+  state: { unpriced: number; priced: number; ranged: number; unranged: number; posts: number },
+  held: Promise<unknown> = Promise.resolve(),
+): FixtureRoute[] {
+  return [
+    {
+      method: 'GET',
+      pattern: 'api/stats',
+      handler: (_params, url) => {
+        if (url.searchParams.get('startedAfter') === null) {
+          state.unranged += 1;
+        } else {
+          state.ranged += 1;
+        }
+
+        return { ...statistics('priced-agent', 'Timeout', 0), runsWithUnknownPricing: state.unpriced };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: 'api/stats/recalculate-costs',
+      handler: async () => {
+        state.posts += 1;
+        await held;
+        state.unpriced -= state.priced;
+
+        return { runsConsidered: 4, runsUpdated: state.priced, runsStillUnknown: state.unpriced, runsSkipped: 7 };
+      },
+    },
+    ...otherRoutes,
+  ];
+}
+
+describe('DashboardScreen missing costs', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  it('fills the missing costs once on a double click, shows the four counts and reads both statistics again', async () => {
+    const state = { unpriced: 4, priced: 3, ranged: 0, unranged: 0, posts: 0 };
+    let answer: (value: unknown) => void = () => {};
+    const held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    restoreFetch = installApiMock(costRoutes(state, held));
+    const user = userEvent.setup();
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    const button = await screen.findByRole('button', { name: 'Fill in missing costs' });
+    await waitFor(() => expect(state.ranged).toBe(1));
+    const before = { ranged: state.ranged, unranged: state.unranged };
+    // Both clicks land while the first request is still unanswered.
+    await user.dblClick(button);
+    answer(undefined);
+
+    const result = await screen.findByTestId('cost-recalculation-result');
+    expect(result.textContent).toBe('Checked 4 · priced 3 · still unknown 1 · left unchanged 7');
+    expect(state.posts).toBe(1);
+    await waitFor(() => {
+      expect(state.unranged).toBeGreaterThan(before.unranged);
+      expect(state.ranged).toBeGreaterThan(before.ranged);
+    });
+    // One run is still without a price: the strip says so and keeps the way to configure it.
+    expect(await screen.findByText('1 run with an unpriced model')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Configure pricing/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fill in missing costs' })).toBeTruthy();
+  });
+
+  it('keeps the result on screen when no run is left without a price', async () => {
+    const state = { unpriced: 2, priced: 2, ranged: 0, unranged: 0, posts: 0 };
+    restoreFetch = installApiMock(costRoutes(state));
+    const user = userEvent.setup();
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Fill in missing costs' }));
+
+    expect(await screen.findByText('Nothing needs attention.')).toBeTruthy();
+    expect(screen.getByTestId('cost-recalculation-result').textContent).toBe(
+      'Checked 4 · priced 2 · still unknown 0 · left unchanged 7',
+    );
+    expect(screen.queryByRole('button', { name: 'Fill in missing costs' })).toBeNull();
+  });
+
+  it('shows the four counts without waiting for the statistics to be read again', async () => {
+    const state = { unpriced: 2, priced: 2, ranged: 0, unranged: 0, posts: 0 };
+    let filled = false;
+    restoreFetch = installApiMock([
+      {
+        method: 'POST',
+        pattern: 'api/stats/recalculate-costs',
+        handler: () => {
+          filled = true;
+
+          return { runsConsidered: 2, runsUpdated: 2, runsStillUnknown: 0, runsSkipped: 0 };
+        },
+      },
+      {
+        method: 'GET',
+        pattern: 'api/stats',
+        // The reads after the fill never answer.
+        handler: () =>
+          filled ? new Promise(() => {}) : { ...statistics('priced-agent', 'Timeout', 0), runsWithUnknownPricing: 2 },
+      },
+      ...costRoutes(state),
+    ]);
+    const user = userEvent.setup();
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Fill in missing costs' }));
+
+    expect(await screen.findByTestId('cost-recalculation-result')).toBeTruthy();
+  });
+
+  it('offers the button to an administrator only', async () => {
+    const state = { unpriced: 2, priced: 2, ranged: 0, unranged: 0, posts: 0 };
+    restoreFetch = installApiMock(costRoutes(state));
+    renderScreen(
+      <DashboardScreen meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: false } }} />,
+    );
+
+    expect(await screen.findByText('2 runs with unpriced models')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fill in missing costs' })).toBeNull();
+  });
+
+  it('shows why the costs could not be filled in', async () => {
+    const state = { unpriced: 2, priced: 2, ranged: 0, unranged: 0, posts: 0 };
+    restoreFetch = installApiMock([
+      {
+        method: 'POST',
+        pattern: 'api/stats/recalculate-costs',
+        status: 500,
+        handler: () => ({ title: 'Recalculation failed' }),
+      },
+      ...costRoutes(state),
+    ]);
+    const user = userEvent.setup();
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Fill in missing costs' }));
+
+    expect(await screen.findByText(/Recalculation failed/)).toBeTruthy();
+    expect(screen.queryByTestId('cost-recalculation-result')).toBeNull();
+  });
+});

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { TraconError, client, unwrap } from '../lib/api';
 import { count, latencyText, relativeTime } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
 import { Link } from '../lib/router';
 import type { ModelProviderHealthStatus } from '@tracon/client';
-import type { ModelProviderDescriptor, ModelProviderHealth } from '../lib/server-types';
+import type { ModelProviderDescriptor, ModelProviderHealth, VoiceHealth } from '../lib/server-types';
 import {
   Badge,
   Button,
@@ -53,6 +53,52 @@ function HealthBadge({ health }: { health: ModelProviderHealth | undefined }): R
     >
       {t(STATUS_LABEL[status])}
     </Badge>
+  );
+}
+
+/**
+ * Whether the configured speech provider answers, on one line. A host without a voice provider answers 501, and then
+ * nothing is drawn. The check reads the provider's voice list; no speech is generated.
+ */
+function VoiceHealthLine(): ReactNode {
+  const t = useT();
+  const voice = useQuery({
+    queryKey: ['voice-health'],
+    queryFn: () => unwrap(client.GET('/api/voice/health')) as Promise<VoiceHealth>,
+    retry: false,
+  });
+
+  if (voice.isPending || (voice.error instanceof TraconError && voice.error.status === 501)) {
+    return null;
+  }
+
+  if (voice.isError) {
+    return (
+      <div className="mt-3">
+        <ErrorNote error={voice.error} onRetry={() => void voice.refetch()} />
+      </div>
+    );
+  }
+
+  const health = voice.data;
+
+  return (
+    <Panel className="mt-3">
+      <p className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm" data-testid="voice-health">
+        <span className="font-medium">{t('models.voice.title')}</span>
+        <Mono className="text-subtle">{health.providerName}</Mono>
+        <Badge tone={health.isHealthy ? 'success' : 'danger'}>
+          {t(health.isHealthy ? 'models.status.healthy' : 'models.status.unhealthy')}
+        </Badge>
+        {health.voiceCount != null && (
+          <span className="text-muted">{t('models.voice.voices', { count: count(health.voiceCount) })}</span>
+        )}
+        <span className="text-muted">
+          {t('models.checkedAt', { when: relativeTime(health.checkedAt), latency: latencyText(health.latency) })}
+        </span>
+        {health.detail != null && health.detail.length > 0 && <span className="text-danger">{health.detail}</span>}
+      </p>
+    </Panel>
   );
 }
 
@@ -218,6 +264,8 @@ export function ModelsScreen(): ReactNode {
           );
         })}
       </div>
+
+      <VoiceHealthLine />
 
       <p className="mt-4 text-xs text-subtle">
         {t('models.footerBefore')}{' '}

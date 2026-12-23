@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
 import { renderScreen, screen, waitFor, within } from '../test/render';
 import { WebhookPanel } from './webhook-panel';
@@ -582,5 +582,32 @@ describe('WebhookPanel delivery history', () => {
     // The filter stays on an empty result, so it can be changed back.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), '');
     expect(await screen.findByText('delivered', { selector: 'span' })).toBeDefined();
+  });
+});
+
+describe('WebhookPanel linked from another screen', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  it('opens the delivery history of the subscription the address names and brings it into view', async () => {
+    window.history.replaceState(null, '', '/settings?webhook=order-service');
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/webhooks', [stored, { ...stored, id: 'other', name: 'other-service' }]),
+      fixture('GET', 'api/webhooks/:name/deliveries', [delivery('failed', 'Failed', 'HTTP 500')]),
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    expect(await screen.findByText('HTTP 500')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Redeliver' })).toHaveLength(1);
+    const rows = screen.getAllByTestId('webhook-row');
+    expect(within(rows[0] as HTMLElement).getByText('HTTP 500')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).queryByText('HTTP 500')).toBeNull();
+    expect(scroll.mock.contexts).toEqual([rows[0]]);
+    scroll.mockRestore();
   });
 });

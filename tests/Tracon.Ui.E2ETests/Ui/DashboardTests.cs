@@ -86,6 +86,72 @@ public sealed class DashboardTests(BrowserFixture browsers)
         await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Dashboard" })).ToBeVisibleAsync();
     }
 
+    /// <summary>
+    /// A run that finished before its model had a price is filled in from the dashboard; a run that already had one keeps
+    /// it, whatever today's price list says.
+    /// </summary>
+    [Fact]
+    public async Task An_administrator_fills_in_the_missing_costs_and_a_known_cost_stays()
+    {
+        IRunStore? runs = null;
+        await using var host = await UiHost.StartAsync(
+            configureServices: static services => services.Configure<TraconOptions>(static options =>
+                options.Pricing.Providers[ScriptedModels.ProviderName] = new Dictionary<string, ModelPriceOverride>(StringComparer.Ordinal)
+                {
+                    [ScriptedModels.Default] = new() { InputCostPerMillionTokens = 1m, OutputCostPerMillionTokens = 2m },
+                }),
+            configureApp: app => runs = app.Services.GetRequiredService<IRunStore>());
+
+        var unpriced = await SeedPricedRunAsync(runs!, new RunCost { Source = PricingSource.Unknown });
+        var priced = await SeedPricedRunAsync(
+            runs!,
+            new RunCost { Source = PricingSource.Catalog, InputCost = 5m, OutputCost = 7m });
+
+        await using var session = await Session.OpenAsync(browsers, host);
+        await session.Page.GotoAsync(host.UiAddress);
+        await Expect(session.Page.GetByText("1 run with an unpriced model", new() { Exact = true })).ToBeVisibleAsync();
+
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Fill in missing costs", Exact = true }).ClickAsync();
+
+        await Expect(session.Page.GetByTestId("cost-recalculation-result"))
+            .ToHaveTextAsync("Checked 1 · priced 1 · still unknown 0 · left unchanged 1");
+        await Expect(session.Page.GetByText("1 run with an unpriced model", new() { Exact = true })).ToHaveCountAsync(0);
+
+        var filled = await runs!.GetRunAsync(unpriced);
+        filled!.Cost!.Source.ShouldBe(PricingSource.Configuration);
+        filled.Cost.InputCost.ShouldBe(1m);
+        filled.Cost.OutputCost.ShouldBe(1m);
+
+        var kept = await runs.GetRunAsync(priced);
+        kept!.Cost!.InputCost.ShouldBe(5m);
+        kept.Cost.OutputCost.ShouldBe(7m);
+    }
+
+    /// <summary>A completed run of one million input and half a million output tokens, carrying <paramref name="cost"/>.</summary>
+    private static async Task<Guid> SeedPricedRunAsync(IRunStore runs, RunCost cost)
+    {
+        var runId = TraconId.NewId();
+        var startedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await runs.StartRunAsync(new RunStartInfo
+        {
+            RunId = runId,
+            AgentName = "support",
+            StartedAt = startedAt,
+            ModelProvider = ScriptedModels.ProviderName,
+            ModelId = ScriptedModels.Default,
+        });
+        await runs.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Completed,
+            CompletedAt = startedAt.AddSeconds(1),
+            Usage = new RunUsage { InputTokens = 1_000_000, OutputTokens = 500_000 },
+            Cost = cost,
+        });
+
+        return runId;
+    }
+
     private static async Task SeedRunAsync(IRunStore runs, DateTimeOffset startedAt, RunErrorClass? errorClass)
     {
         var runId = TraconId.NewId();

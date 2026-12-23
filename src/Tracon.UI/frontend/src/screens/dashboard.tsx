@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { type ReactNode, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { count, money, percent, relativeTime } from '../lib/format';
 import { usePlural, useT } from '../lib/i18n';
@@ -10,7 +10,7 @@ import {
   TimeSeriesChart,
   TokenBreakdownChart,
 } from '../components/charts';
-import { Badge, ErrorNote, Loading, PageHeader, Panel, cx } from '../components/ui';
+import { Badge, Button, ErrorNote, Loading, PageHeader, Panel, cx } from '../components/ui';
 import { MixedCurrencies } from '../components/mixed-currencies';
 import { StatusDot } from '../components/status-dot';
 import { Link } from '../lib/router';
@@ -19,6 +19,7 @@ import type { TraconMetaResponse as Meta, TimeSeriesBucket } from '@tracon/clien
 import type {
   ModelProviderHealth,
   OnlineEvaluationSummary,
+  RunCostRecalculationResult,
   RunErrorStatistics,
   RunScoreSummary,
   RunStatistics,
@@ -241,6 +242,9 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
                 canAdminister={meta.roles.canAdminister}
                 canSayAllClear={alertStats.isSuccess}
               />
+              {meta.roles.canAdminister && (
+                <CostRecalculation hasUnpriced={(alertStats.data?.runsWithUnknownPricing ?? 0) > 0} />
+              )}
             </>
           )}
         </Panel>
@@ -629,6 +633,71 @@ function AlertsRow({
         <Link to="settings" className="text-sm text-accent hover:underline">
           {t('dashboard.configurePricing')} →
         </Link>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Prices the runs whose price was unknown when they finished, and says what it did.
+ *
+ * The result stays on screen after the unpriced count reaches zero: it is the only place that says how many runs were
+ * priced. A run that already has a price keeps it.
+ */
+function CostRecalculation({ hasUnpriced }: { hasUnpriced: boolean }): ReactNode {
+  const t = useT();
+  const queryClient = useQueryClient();
+  // A second click can land before the busy state is drawn; one request at a time.
+  const sending = useRef(false);
+  const recalculate = useMutation({
+    mutationFn: () =>
+      unwrap(client.POST('/api/stats/recalculate-costs')) as Promise<RunCostRecalculationResult>,
+    // Every number on this screen that counts cost or unpriced runs is now old. Not awaited: returned, the reads would
+    // hold the answer back until they finish.
+    onSuccess: () => {
+      for (const queryKey of [['stats'], ['timeseries'], ['dashboard-top-strip']]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+    onSettled: () => {
+      sending.current = false;
+    },
+  });
+
+  if (!hasUnpriced && recalculate.data === undefined && !recalculate.isError) {
+    return null;
+  }
+
+  const result = recalculate.data;
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+      {hasUnpriced && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            busy={recalculate.isPending}
+            onClick={() => {
+              if (!sending.current) {
+                sending.current = true;
+                recalculate.mutate();
+              }
+            }}
+          >
+            {t('dashboard.recalculate')}
+          </Button>
+          <span className="text-xs text-subtle">{t('dashboard.recalculateHint')}</span>
+        </div>
+      )}
+      {recalculate.isError && <ErrorNote error={recalculate.error} />}
+      {result !== undefined && (
+        <p role="status" className="text-sm text-muted" data-testid="cost-recalculation-result">
+          {t('dashboard.recalculated', {
+            considered: count(result.runsConsidered),
+            updated: count(result.runsUpdated),
+            unknown: count(result.runsStillUnknown),
+            skipped: count(result.runsSkipped),
+          })}
+        </p>
       )}
     </div>
   );

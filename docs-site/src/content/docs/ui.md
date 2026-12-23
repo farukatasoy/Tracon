@@ -87,6 +87,11 @@ breakdown and the feedback panel all count the runs that started in that window.
 appears only when pricing is configured; models with no pricing are counted
 separately rather than silently written as zero.
 
+When runs finished without a price, the alerts offer an administrator **Fill in missing
+costs**. It prices those runs at the rates configured now and reports how many it checked,
+priced, still could not price and left unchanged. A run that already has a cost
+[keeps it](/reference/pricing/#price-runs-that-have-no-price).
+
 The **error breakdown** leads to the runs behind each number. An error class opens the run
 list filtered to the failed runs of that class in the same window, child runs included, and
 the sample message opens that run. Eval runs are left out of the dashboard's counts but not
@@ -206,6 +211,11 @@ did rather than just reading the answer.
 
 Attachments can be added to a message, and with the voice layer enabled there is a
 live conversation mode.
+
+A message longer than 2,000 characters gets a token estimate under the box once you stop
+typing for a second, set against the room the agent's model leaves for a prompt. It is an
+estimate of the message alone, without the history or the instructions, and it calls no
+model provider.
 
 When the selected agent declares a parameter schema, the playground renders a form
 for it above the message box — one field per parameter, generated from the schema.
@@ -342,10 +352,14 @@ A session is a durable conversation. The list shows every session the active sto
 knows about, with its agent, message count, and last activity; opening one reads the
 conversation back turn by turn, exactly as the model saw it.
 
-Two things are only visible here. A session can be **branched** from any addressable
-item, which forks the conversation without touching the original — the fork opens as
-a new session with its own id. And attachments referenced by a message are listed with
-their type and size, so you can see what actually reached the provider.
+A session can be **branched** from any addressable item, which forks the conversation
+without touching the original — the fork opens as a new session with its own id.
+
+The **Attachments** tab lists the files of the session with their type, size and upload
+time, 50 to a page. **Download** saves one; an operator can also delete one, after a
+confirmation, because the bytes go at once. A **Voice** tab appears for a session that had
+a live voice conversation: each connection with its duration, turns, failed turns, audio
+heard, characters spoken and how it ended. A voice record holds no audio.
 
 A session's **Workspace** tab lists the files its agents wrote with their
 [session workspace](/guides/context-and-memory/#give-an-agent-files-in-each-session),
@@ -368,6 +382,13 @@ scheduled runs, workflow executions, evaluation runs, online-evaluation scoring,
 webhook deliveries. Each row carries its handler key, status, attempt count, and —
 for a failure — the classified error. The handler key is what decides which code
 runs the job, so it is also the most useful thing to filter the queue by.
+
+A job's target links to the screen that shows it: the agent, the workflow, the webhook
+subscription or the retention panel. A job under a handler key of your own shows its target
+as text. A finished job is never put back in the queue, so a failed or canceled job says
+where to do its work again: **Trigger** on its schedule, **Replay** or **Resume** on its
+run, **Redeliver** on its webhook, the eval suite, or retention in Settings. The note shows
+to a role that can do it.
 
 Schedules live on the same screen. A schedule is a cron expression, a handler key,
 and the payload to run; leaving the expression empty makes it manual-only, which is
@@ -591,7 +612,9 @@ This is the second place the code-only boundary is visible. A skill may carry
 run. The script grants panel below the list is where an administrator allows one: the
 form shows the content that will run — the script, its argument schema, and the hash
 — and grants exactly that content. A grant whose content changed afterwards is marked
-stale, and its scripts do not run until it is granted again.
+stale, and its scripts do not run until it is granted again. A grant can carry an expiry,
+which must be in the future; without one it has no end. The list shows when each grant
+expires and marks an expired one, which no longer allows a run.
 
 The list shows every skill an agent can name, with a **Source** column and filter:
 **code** for a skill registered with `AddSkill`, **stored** for the tenant's own, and
@@ -607,6 +630,9 @@ the code and disk ones.
 
 Providers and their configured models, with a health status served from cache.
 A provider that implements no health check reports `Unknown`, which is not an error.
+When a speech provider is configured, one more line says whether it answers, how many
+voices it lists and how long the check took. The check reads the voice list; it generates
+no speech.
 
 ### Knowledge
 

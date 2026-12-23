@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client as apiClient, unwrap } from '../lib/api';
 import { count, relativeTime } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
+import { useSearchParams } from '../lib/router';
 import { isValidLimit, toLimit } from '../lib/limits';
 import {
   Badge,
@@ -79,6 +80,16 @@ export function RetentionPanel({ canAdminister }: { canAdminister: boolean }): R
   const t = useT();
   const client = useQueryClient();
   const [editingTarget, setEditingTarget] = useState<RetentionTarget | null>(null);
+  // A link from another screen (`settings?section=retention`) brings the panel into view once it is drawn.
+  const linked = useSearchParams().get('section') === 'retention';
+  const marker = useCallback(
+    (node: HTMLSpanElement | null) => {
+      if (linked) {
+        node?.closest('section')?.scrollIntoView({ block: 'start' });
+      }
+    },
+    [linked],
+  );
 
   const preview = useQuery({
     queryKey: ['retention-preview'],
@@ -159,6 +170,7 @@ export function RetentionPanel({ canAdminister }: { canAdminister: boolean }): R
         </Button>
       }
     >
+      <span ref={marker} hidden />
       <div className="rounded-md border border-line">
         <Table>
           <thead>

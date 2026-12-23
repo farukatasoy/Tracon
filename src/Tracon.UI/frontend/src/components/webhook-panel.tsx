@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
+import { useSearchParams } from '../lib/router';
 import {
   HeaderEditor,
   HostChangeWarning,
@@ -73,7 +74,9 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
   const queryClient = useQueryClient();
   // `editing` null is the form of a new subscription.
   const [form, setForm] = useState<{ editing: WebhookSubscription | null } | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // A link from another screen (`settings?webhook=<name>`) opens that subscription's deliveries.
+  const linked = useSearchParams().get('webhook');
+  const [expanded, setExpanded] = useState<string | null>(linked);
 
   const subscriptions = useQuery({
     queryKey: ['webhooks'],
@@ -149,6 +152,7 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
                 key={subscription.id}
                 subscription={subscription}
                 expanded={expanded === subscription.name}
+                linked={linked === subscription.name}
                 editing={form?.editing?.id === subscription.id}
                 writing={writing}
                 onToggle={() =>
@@ -175,6 +179,7 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
 function SubscriptionRow({
   subscription,
   expanded,
+  linked,
   editing,
   writing,
   onToggle,
@@ -184,6 +189,8 @@ function SubscriptionRow({
 }: {
   subscription: WebhookSubscription;
   expanded: boolean;
+  /** The address names this subscription: the row is brought into view once. */
+  linked: boolean;
   /** The form holds this subscription: the row switch would be undone by saving it. */
   editing: boolean;
   /** A write is pending: the row may still show what it replaced. */
@@ -194,6 +201,14 @@ function SubscriptionRow({
   onDelete: () => void;
 }): ReactNode {
   const t = useT();
+  const row = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (linked) {
+      row.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [linked]);
+
   const test = useMutation({
     mutationFn: () =>
       unwrap(
@@ -214,7 +229,7 @@ function SubscriptionRow({
   });
 
   return (
-    <div className="px-4 py-3" data-testid="webhook-row">
+    <div ref={row} className="px-4 py-3" data-testid="webhook-row">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base font-medium">{subscription.name}</span>
         {subscription.enabled ? (

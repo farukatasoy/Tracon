@@ -157,6 +157,24 @@ image prices. A flat `PerImage` rate is one price for every quality, so a call t
 asks for another `openai.quality` is recorded at the same cost; price a token-billed
 image model by tokens when you vary the quality per call.
 
+## Price runs that have no price
+
+A run's cost is fixed when the run ends. A run that ended while its model had no price keeps
+the pricing source `Unknown` until you fill it in. Set the price, restart the host, then call
+`POST /api/stats/recalculate-costs` with the Admin role, or press **Fill in missing costs** in
+the [console's dashboard alerts](/ui/#dashboard). The call writes to the audit trail and
+returns four numbers for the tenant:
+
+| Number | What it counts |
+|---|---|
+| `runsConsidered` | Runs with a model and usage but no known cost |
+| `runsUpdated` | Runs that now have a price |
+| `runsStillUnknown` | Runs whose model still has no price |
+| `runsSkipped` | Runs left as they were: already priced, or with tokens another model spent |
+
+A run that already has a known cost is never priced again, even when the price list changed
+since.
+
 ## Read next
 
 - [Configuration](/reference/configuration/) — the other sections of `Tracon` and their defaults

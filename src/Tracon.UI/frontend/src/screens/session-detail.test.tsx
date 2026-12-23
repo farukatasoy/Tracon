@@ -1,8 +1,9 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
-import { fixture, installApiMock } from '../test/api-fixtures';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
 import { renderScreen, screen, waitFor, within } from '../test/render';
 import { SessionDetailScreen } from './session-detail';
+import { setToken } from '../lib/auth';
 
 const sessionId = 'session-1';
 
@@ -277,5 +278,259 @@ describe('SessionDetailScreen workspace tab', () => {
 
     expect(await screen.findByTestId('error-retry')).toBeTruthy();
     expect(screen.queryByTestId('workspace-file')).toBeNull();
+  });
+});
+
+function attachment(id: string, fileName: string, owner = sessionId) {
+  return {
+    id,
+    tenantId: 'default',
+    sessionId: owner,
+    fileName,
+    mediaType: 'text/plain',
+    byteSize: 12,
+    sha256: 'abc',
+    createdBy: 'ops',
+    createdAt: '2026-11-13T10:02:00Z',
+  };
+}
+
+/** Attachments of two sessions, answered by the `sessionId` filter the screen sends, as the server does. */
+function attachmentRoutes(store: { rows: ReturnType<typeof attachment>[]; deleted: string[] }): FixtureRoute[] {
+  return [
+    fixture('GET', 'api/sessions/:sessionId', session([])),
+    fixture('GET', 'api/runs', []),
+    {
+      method: 'GET',
+      pattern: 'api/attachments',
+      handler: (_params, url) => store.rows.filter((row) => row.sessionId === url.searchParams.get('sessionId')),
+    },
+    {
+      method: 'DELETE',
+      pattern: 'api/attachments/:id',
+      status: 204,
+      handler: (params) => {
+        store.deleted.push(params['id'] ?? '');
+        store.rows = store.rows.filter((row) => row.id !== params['id']);
+
+        return null;
+      },
+    },
+  ];
+}
+
+async function openTab(name: string, canOperate = true) {
+  const user = userEvent.setup();
+
+  renderScreen(<SessionDetailScreen id={sessionId} canOperate={canOperate} />);
+  await user.click(await screen.findByRole('tab', { name }));
+
+  return user;
+}
+
+describe('SessionDetailScreen attachments tab', () => {
+  let restoreFetch: () => void;
+  const createObjectUrl = vi.fn((_blob: Blob) => 'blob:attachment');
+  const revokeObjectUrl = vi.fn();
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    URL.createObjectURL = createObjectUrl;
+    URL.revokeObjectURL = revokeObjectUrl;
+  });
+
+  afterEach(() => {
+    restoreFetch();
+    createObjectUrl.mockClear();
+    revokeObjectUrl.mockClear();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  });
+
+  const rows = () => [attachment('a-1', 'mine.txt'), attachment('a-2', 'other.txt', 'session-2')];
+
+  it('lists the files of this session only', async () => {
+    restoreFetch = installApiMock(attachmentRoutes({ rows: rows(), deleted: [] }));
+
+    await openTab('Attachments');
+
+    expect(await screen.findByText('mine.txt')).toBeTruthy();
+    expect(screen.queryByText('other.txt')).toBeNull();
+    expect(screen.getByText('12 B')).toBeTruthy();
+  });
+
+  it('downloads the bytes with the bearer token and saves them under the file name', async () => {
+    let authorization: string | null | undefined;
+    restoreFetch = installApiMock([
+      ...attachmentRoutes({ rows: rows(), deleted: [] }),
+      {
+        method: 'GET',
+        pattern: 'api/attachments/:id',
+        handler: (_params, _url, _body, headers) => {
+          authorization = headers?.get('Authorization');
+
+          return new Response('file content', { status: 200, headers: { 'Content-Type': 'text/plain' } });
+        },
+      },
+    ]);
+    const saved: { name: string; href: string | null }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, href: this.getAttribute('href') });
+    });
+    setToken('operator-token');
+
+    try {
+      const user = await openTab('Attachments');
+      await user.click(await screen.findByRole('button', { name: 'Download mine.txt' }));
+
+      await waitFor(() => expect(saved).toEqual([{ name: 'mine.txt', href: 'blob:attachment' }]));
+      const blob = createObjectUrl.mock.calls[0]?.[0] as Blob;
+      expect(await blob.text()).toBe('file content');
+      expect(revokeObjectUrl).toHaveBeenCalledWith('blob:attachment');
+      // A plain link to the endpoint would carry no token and no tenant.
+      expect(authorization).toBe('Bearer operator-token');
+      expect(document.querySelector('a[href*="api/attachments"]')).toBeNull();
+    } finally {
+      setToken(null);
+      click.mockRestore();
+    }
+  });
+
+  it('shows a failed download on the row it failed for', async () => {
+    restoreFetch = installApiMock([
+      ...attachmentRoutes({ rows: [attachment('a-1', 'mine.txt')], deleted: [] }),
+      {
+        method: 'GET',
+        pattern: 'api/attachments/:id',
+        handler: () => new Response(JSON.stringify({ title: 'Attachment not found' }), { status: 404 }),
+      },
+    ]);
+
+    const user = await openTab('Attachments');
+    await user.click(await screen.findByRole('button', { name: 'Download mine.txt' }));
+
+    expect(await screen.findByText(/Attachment not found/)).toBeTruthy();
+    expect(createObjectUrl).not.toHaveBeenCalled();
+  });
+
+  it('asks before it deletes and reads the list again', async () => {
+    const store = { rows: rows(), deleted: [] as string[] };
+    restoreFetch = installApiMock(attachmentRoutes(store));
+
+    const user = await openTab('Attachments');
+    await user.click(await screen.findByRole('button', { name: 'Delete mine.txt' }));
+    expect(store.deleted).toEqual([]);
+
+    await user.click(screen.getByTestId('confirm-accept'));
+
+    expect(await screen.findByText('This session has no attachments')).toBeTruthy();
+    expect(store.deleted).toEqual(['a-1']);
+  });
+
+  it('offers no delete to a caller that cannot operate', async () => {
+    restoreFetch = installApiMock(attachmentRoutes({ rows: rows(), deleted: [] }));
+
+    await openTab('Attachments', false);
+
+    expect(await screen.findByRole('button', { name: 'Download mine.txt' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete mine.txt' })).toBeNull();
+  });
+
+  it('shows the error of a listing that failed, with a retry', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/attachments', { title: 'Attachments unavailable' }, 503),
+    ]);
+
+    await openTab('Attachments');
+
+    expect(await screen.findByText(/Attachments unavailable/)).toBeTruthy();
+    expect(screen.getByTestId('error-retry')).toBeTruthy();
+  });
+});
+
+describe('SessionDetailScreen voice tab', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  it('draws no voice tab when the session has no voice connection', async () => {
+    let asked = 0;
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      {
+        method: 'GET',
+        pattern: 'api/voice/sessions',
+        handler: () => {
+          asked += 1;
+
+          return [];
+        },
+      },
+    ]);
+
+    renderScreen(<SessionDetailScreen id={sessionId} />);
+
+    await screen.findByRole('tab', { name: 'Chat history' });
+    await waitFor(() => expect(asked).toBe(1));
+    expect(screen.queryByRole('tab', { name: 'Voice' })).toBeNull();
+  });
+
+  it('lists the voice connections of this session with their turns', async () => {
+    let filter: string | null = null;
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      {
+        method: 'GET',
+        pattern: 'api/voice/sessions',
+        handler: (_params, url) => {
+          filter = url.searchParams.get('sessionId');
+
+          return [
+            {
+              id: 'voice-1',
+              tenantId: 'default',
+              sessionId,
+              agentName: 'looper',
+              startedAt: '2026-11-13T10:00:00Z',
+              endedAt: '2026-11-13T10:01:05Z',
+              turns: 3,
+              failedTurns: 1,
+              inputSeconds: 12.5,
+              outputChars: 420,
+              endReason: 'Client',
+            },
+          ];
+        },
+      },
+    ]);
+
+    await openTab('Voice');
+
+    const row = (await screen.findByText('Client')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('looper')).toBeTruthy();
+    expect(within(row).getByText('3')).toBeTruthy();
+    expect(within(row).getByText('1 failed')).toBeTruthy();
+    expect(within(row).getByText('420')).toBeTruthy();
+    expect(filter).toBe(sessionId);
+  });
+
+  it('draws the tab with the error when the voice connections cannot be read', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/voice/sessions', { title: 'Voice records unavailable' }, 503),
+    ]);
+
+    await openTab('Voice');
+
+    expect(await screen.findByText(/Voice records unavailable/)).toBeTruthy();
+    expect(screen.getByTestId('error-retry')).toBeTruthy();
   });
 });

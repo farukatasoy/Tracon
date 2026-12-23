@@ -24,6 +24,7 @@ import { BranchButton } from '../components/branch-button';
 import { shortId } from '../lib/format';
 import { AttachmentChip } from './playground/attachment-chip';
 import { TurnView } from './playground/turn-view';
+import { TokenEstimate } from './playground/token-estimate';
 import { useAttachments } from './playground/use-attachments';
 import { usePlaygroundRun } from './playground/use-playground-run';
 
@@ -318,6 +319,15 @@ export function PlaygroundScreen({ name }: { name?: string }): ReactNode {
               </Button>
             )}
           </div>
+
+          {/* A missing required value would make the estimate a 400, as it would the run. */}
+          {!play.missingRequiredParameter && (
+            <TokenEstimate
+              agent={play.selected}
+              message={play.prompt.trim()}
+              parameters={play.parameterSchema.length > 0 ? play.paramValues : undefined}
+            />
+          )}
         </form>
 
         {play.conversation && play.sessionId !== null && <VoicePanel agent={play.selected} sessionId={play.sessionId} />}

@@ -4,6 +4,7 @@ import { TraconError, type TraconMetaResponse as Meta } from '@tracon/client';
 import { client, unwrap } from '../../lib/api';
 import { absoluteTime, relativeTime } from '../../lib/format';
 import { useT } from '../../lib/i18n';
+import { fromLocalInput } from '../../lib/run-filters';
 import {
   Badge,
   Button,
@@ -100,6 +101,11 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
   });
   const [skillName, setSkillName] = useState('');
   const [scriptName, setScriptName] = useState('');
+  // The `datetime-local` value, and the moment it was last checked against the clock.
+  const [expiry, setExpiry] = useState('');
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  const expiresAt = fromLocalInput(expiry);
+  const expiryPassed = expiresAt !== '' && Date.parse(expiresAt) <= checkedAt;
 
   const invalidate = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: ['skill-script-grants'] });
@@ -121,12 +127,13 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
     },
   });
   const grant = useMutation({
-    mutationFn: (target: Review) =>
+    mutationFn: (target: Review & { expiresAt: string | null }) =>
       unwrap(
         client.POST('/api/skill-script-grants', {
           body: {
             skillName: target.skillName,
             scriptName: target.scriptName,
+            expiresAt: target.expiresAt,
             // A disk skill shows hashes, but the server pins none of them: sending
             // one would only suggest a protection the grant does not give.
             expectedContentHash:
@@ -139,6 +146,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
     onSuccess: async () => {
       setSkillName('');
       setScriptName('');
+      setExpiry('');
       review.reset();
       await invalidate();
     },
@@ -188,6 +196,16 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
   const reviewed = review.data;
   const summary = reviewed === undefined ? undefined : summarize(reviewed);
   const failedGrant = grant.variables;
+
+  const grantReviewed = (target: Review): void => {
+    // The page may have been open a while: the clock is read again at the moment of the click.
+    const now = Date.now();
+    setCheckedAt(now);
+
+    if (expiresAt === '' || Date.parse(expiresAt) > now) {
+      grant.mutate({ ...target, expiresAt: expiresAt === '' ? null : expiresAt });
+    }
+  };
 
   return (
     <Panel title={t('skills.grants.title')}>
@@ -255,6 +273,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
               <Th description={t('skills.grants.pinColumnHint')}>{t('skills.grants.pin')}</Th>
               <Th>{t('skills.grants.by')}</Th>
               <Th>{t('skills.grants.at')}</Th>
+              <Th>{t('skills.grants.expires')}</Th>
               <Th />
             </tr>
           </thead>
@@ -289,6 +308,20 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                   <Td className="text-muted">{item.grantedBy ?? t('skills.grants.unknownBy')}</Td>
                   <Td className="text-muted" title={absoluteTime(item.grantedAt)}>
                     {relativeTime(item.grantedAt)}
+                  </Td>
+                  <Td className="text-muted">
+                    {item.expiresAt == null ? (
+                      t('skills.grants.never')
+                    ) : (
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {absoluteTime(item.expiresAt)}
+                        {Date.parse(item.expiresAt) <= Date.now() && (
+                          <Badge tone="warn" description={t('skills.grants.expiredHint')}>
+                            {t('skills.grants.expired')}
+                          </Badge>
+                        )}
+                      </span>
+                    )}
                   </Td>
                   <Td className="text-right">
                     {meta.roles.canAdminister && (
@@ -403,9 +436,36 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                 </>
               )}
 
+              {!summary.missingScript && (
+                <div className="max-w-xs">
+                  <Field
+                    label={t('skills.grants.expiryField')}
+                    hint={t('skills.grants.expiryHint')}
+                    error={expiryPassed ? t('skills.grants.expiryPast') : undefined}
+                  >
+                    {(ids) => (
+                      <TextInput
+                        {...ids}
+                        type="datetime-local"
+                        value={expiry}
+                        onChange={(event) => {
+                          setExpiry(event.target.value);
+                          setCheckedAt(Date.now());
+                        }}
+                      />
+                    )}
+                  </Field>
+                </div>
+              )}
+
               <div className="flex gap-2">
                 {!summary.missingScript && (
-                  <Button tone="primary" busy={grant.isPending} onClick={() => grant.mutate(reviewed)}>
+                  <Button
+                    tone="primary"
+                    busy={grant.isPending}
+                    disabled={expiryPassed}
+                    onClick={() => grantReviewed(reviewed)}
+                  >
                     {t('skills.grants.grant')}
                   </Button>
                 )}
