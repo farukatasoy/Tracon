@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { base } from '../site.config.mjs';
+import { base, repositoryUrl } from '../site.config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, '../dist');
@@ -23,6 +23,7 @@ if (!existsSync(dist)) {
 
 const pages = collect(dist).filter((file) => file.endsWith('.html'));
 const broken = [];
+const repositoryOwner = repositoryUrl.slice(0, repositoryUrl.lastIndexOf('/') + 1);
 const anchorsByFile = new Map();
 let checked = 0;
 
@@ -35,6 +36,13 @@ for (const page of pages) {
     // `base` is '/', so the prefix test alone would claim protocol-relative
     // addresses (`//cdn.example/x`) as internal and report them all as broken.
     if (target.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(target)) {
+      // One external address is judged: a source file of this owner that is not in the public repository. DocFX takes the
+      // address from the remote of the clone it runs in, and a reader cannot open a file of a private one.
+      if (target.startsWith(repositoryOwner) && target.includes('/blob/') && !target.startsWith(`${repositoryUrl}/`)) {
+        checked += 1;
+        broken.push(`${page.slice(dist.length) || '/'} → ${target} (not the public repository)`);
+      }
+
       continue; // external or protocol-relative
     }
 

@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { base } from '../site.config.mjs';
+import { base, repositoryUrl } from '../site.config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(here, '../..');
@@ -225,10 +225,12 @@ function transform(page, uids, anchorsByUid, uidsByDisplayName, externalSlugs) {
 
   // DocFX sometimes chooses a pinned GitHub source link for a public Tracon
   // type even when that type has a page in this reference. Keep readers inside
-  // the reference; genuine "View source" links are not matched by the name index.
+  // the reference. The repository in the link is the remote of the clone DocFX ran
+  // in, so any name matches, and a link that stays is moved to the public repository.
   body = body.replace(
-    /\[([^\]]+)\]\(https:\/\/github\.com\/farukatasoy\/Tracon\/blob\/[^)]+\/src\/[^)]+\.cs\)/g,
-    (match, label) => {
+    /\[([^\]]+)\]\(https:\/\/github\.com\/[^/)]+\/[^/)]+\/blob\/[^/)]+\/(src\/[^)]+\.cs)\)/g,
+    (_match, label, file) => {
+      const publicSource = `[${label}](${repositoryUrl}/blob/main/${file})`;
       const display = label.replaceAll('\\', '').replace(/<.*$/, '').trim();
       const target = uidsByDisplayName.get(display);
       if (target) {
@@ -240,11 +242,11 @@ function transform(page, uids, anchorsByUid, uidsByDisplayName, externalSlugs) {
         const owner = uidsByDisplayName.get(display.slice(0, memberSeparator));
         if (owner) {
           const memberUid = `${owner}${display.slice(memberSeparator)}`;
-          return resolveReference(memberUid, uids, anchorsByUid, new Set()) ?? match;
+          return resolveReference(memberUid, uids, anchorsByUid, new Set()) ?? publicSource;
         }
       }
 
-      return resolveReference(display, uids, anchorsByUid, new Set()) ?? match;
+      return resolveReference(display, uids, anchorsByUid, new Set()) ?? publicSource;
     },
   );
 
