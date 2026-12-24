@@ -4,7 +4,7 @@ description: Run approved skill scripts in a container, micro-VM or remote runne
 ---
 
 :::note[Preview packages]
-Tracon is published as `1.0.0-preview.12`. Use `--prerelease` for discovery or
+Tracon is published as `1.0.0-preview.13`. Use `--prerelease` for discovery or
 pin the exact version for reproducible builds.
 :::
 
