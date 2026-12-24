@@ -3,8 +3,6 @@
   <PropertyGroup>
     <Description>Content Safety for Tracon. An Azure AI Content Safety guard: Prompt Shields, text moderation and image moderation over the model calls of every provider.</Description>
     <PackageTags>$(CommonPackageTags);azure;content-safety;prompt-shields;moderation;guardrails</PackageTags>
-    <!-- Not on nuget.org yet, so there is no baseline to compare against. Remove after the first release. -->
-    <TraconPackageFirstRelease>true</TraconPackageFirstRelease>
   </PropertyGroup>
 
   <ItemGroup>
