@@ -50,6 +50,10 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
     /// The store that keeps stored agents' versions. When <see langword="null"/>, a loop reviewer's
     /// version pin is not looked up and its verdict shape is read from the catalog's current version.
     /// </param>
+    /// <param name="lookup">
+    /// Finds the definition of a callable agent that a definition source or the code holds; <see langword="null"/>
+    /// leaves the call graph with the names the catalog reports for it.
+    /// </param>
     /// <exception cref="ArgumentNullException">A required dependency is <see langword="null"/>.</exception>
     public AgentDefinitionValidator(
         IModelProviderRegistry models,
@@ -59,7 +63,8 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
         AgentDefinitionCompiler compiler,
         IOptions<TraconOptions> options,
         IMcpToolRefresher? mcpRefresher = null,
-        IAgentDefinitionStore? definitions = null)
+        IAgentDefinitionStore? definitions = null,
+        AgentDefinitionLookup? lookup = null)
     {
         ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(tools);
@@ -76,7 +81,11 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
         _options = options;
         _mcpRefresher = mcpRefresher;
         _definitions = definitions;
+        Lookup = lookup;
     }
+
+    /// <summary>Gets what finds the definition of an agent the store does not hold; <see langword="null"/> when none was given.</summary>
+    internal AgentDefinitionLookup? Lookup { get; }
 
     // The same validator with the package's agents and skills laid over what the target holds. Every check
     // below reads the catalog, the store and the skill catalog through these fields, so the overlay needs no
@@ -91,6 +100,7 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
         _options = source._options;
         _mcpRefresher = source._mcpRefresher;
         _definitions = source._definitions is null ? null : new OverlayAgentDefinitionStore(overlay, source._definitions);
+        Lookup = source.Lookup;
         _overlay = overlay;
     }
 
@@ -384,7 +394,7 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
         var descriptors = await _catalog.ListAsync(cancellationToken).ConfigureAwait(false);
 
         if (await AgentCallGraph
-            .ValidateAsync(definition.Name, definition.CallableAgents, descriptors, _definitions, cancellationToken)
+            .ValidateAsync(definition.Name, definition.CallableAgents, descriptors, _definitions, Lookup, cancellationToken)
             .ConfigureAwait(false) is { } problem)
         {
             messages.Add(new ValidationMessage

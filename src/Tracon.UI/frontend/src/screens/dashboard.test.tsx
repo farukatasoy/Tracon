@@ -54,7 +54,7 @@ function statistics(
 
 const startedAfters: string[] = [];
 
-/** Unranged answers count an approval older than every range; ranged ones differ by how far back the window goes. */
+/** Unranged answers count an unpriced run older than every range; ranged ones differ by how far back the window goes. */
 const statsRoute: FixtureRoute = {
   method: 'GET',
   pattern: 'api/stats',
@@ -62,7 +62,7 @@ const statsRoute: FixtureRoute = {
     const startedAfter = url.searchParams.get('startedAfter');
 
     if (startedAfter === null) {
-      return statistics('every-agent', 'Timeout', 1);
+      return { ...statistics('every-agent', 'Timeout', 1), runsWithUnknownPricing: 1 };
     }
 
     startedAfters.push(startedAfter);
@@ -122,8 +122,8 @@ describe('DashboardScreen', () => {
     expect(within(panel('Token breakdown')).getByText('110')).toBeTruthy();
     expect(within(panel('Token breakdown')).getByText('11')).toBeTruthy();
 
-    // The approval counted by the unranged query stays in the alerts, although no ranged window holds it.
-    expect(await screen.findByText('1 run awaits input')).toBeTruthy();
+    // The unpriced run counted by the unranged query stays in the alerts, although no ranged window holds it.
+    expect(await screen.findByText('1 run with an unpriced model')).toBeTruthy();
 
     // Every ranged window starts on a whole minute, so a render does not ask for a new one.
     for (const startedAfter of startedAfters) {
@@ -233,6 +233,75 @@ describe('DashboardScreen alerts', () => {
 
     expect(await within(panel('Alerts')).findByText(/Provider health unavailable/)).toBeTruthy();
     expect(within(panel('Alerts')).getByTestId('error-retry')).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  // An answered workflow run keeps the status `AwaitingInput`, so a count of the runs would never go back to zero.
+  it('says nothing needs attention once every workflow request is answered, although its run keeps its status', async () => {
+    let asked: URL | undefined;
+    restoreFetch = installApiMock([
+      statsRouteWithAlerts(() => statistics('every-agent', 'Timeout', 3)),
+      {
+        method: 'GET',
+        pattern: 'api/workflows/requests',
+        handler: (_params, url) => {
+          asked = url;
+
+          return [];
+        },
+      },
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await screen.findByText('Nothing needs attention.')).toBeTruthy();
+    expect(asked?.searchParams.get('state')).toBe('pending');
+  });
+
+  it('counts the workflow requests that wait for an answer and leads to them', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/workflows/requests', [{ requestId: 'a' }, { requestId: 'b' }]),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    const link = await screen.findByRole('link', { name: '2 workflow requests await an answer' });
+    expect(link.getAttribute('href')).toBe('/approvals');
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  it('says that more requests can wait than one page holds', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/workflows/requests', Array.from({ length: 200 }, (_, index) => ({ requestId: `r${index}` }))),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await screen.findByRole('link', { name: '200+ workflow requests await an answer' })).toBeTruthy();
+  });
+
+  it('takes a host without the workflow engine as one where no request waits', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/workflows/requests', { title: 'Workflow engine is not registered' }, 501),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await screen.findByText('Nothing needs attention.')).toBeTruthy();
+  });
+
+  it('shows why the workflow requests cannot be read and does not say nothing needs attention', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/workflows/requests', { title: 'Requests unavailable' }, 500),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await within(panel('Alerts')).findByText(/Requests unavailable/)).toBeTruthy();
     expect(screen.queryByText('Nothing needs attention.')).toBeNull();
   });
 

@@ -707,8 +707,9 @@ agent that has versions.
   current version, pins included. A cycle that exists only through a pinned older version is
   refused when the definition is saved, with the pin in the path
   (`There is a cycle in the call graph: a -> b@1 -> a`), and a pin that steps around the cycle
-  the current version closes is saved. An agent defined in code has no stored definition, so the
-  check follows the names the catalog reports for it; the depth limit is the second line there.
+  the current version closes is saved. The check reads each definition from the source the catalog
+  runs, a definition source of your own and the code included. An agent built by a factory has no
+  definition, so the check cannot see what it calls; the depth limit is the second line there.
 
 A save returns `400`, and `POST /api/agents/validate` reports each finding with the path of
 the entry:

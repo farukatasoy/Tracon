@@ -34,14 +34,15 @@ internal static class AgentDefinitionWriteRules
                 "name");
         }
 
-        // The name is a segment of the agent's own address (/api/agents/{name}). A '/' in it cannot be routed, and its escaped
-        // form is not decoded back, so a definition saved under such a name could be created and then never read, updated,
-        // deleted or run by name. The store and the catalog accept the name; the writer that makes it an address does not.
+        // The name is one segment of the agent's own address (/api/agents/{name}) and of its file memory directory. The
+        // routes read an escaped '/' back, but a proxy in front of them can refuse or decode it, and an agent under such a
+        // name has no file memory. The store and the catalog accept the name, as they do for an agent defined in code; the
+        // writer that makes a new address does not.
         if (request.Name.Contains('/', StringComparison.Ordinal))
         {
             return WriteRuleFinding.BadRequest(
                 "Agent name invalid",
-                "'name' must not contain '/': the name is a segment of the agent's address, and a '/' in it cannot be routed.",
+                "'name' must not contain '/': the name is one segment of the agent's address and of its file memory directory.",
                 WriteRuleCodes.AgentNameInvalid,
                 "name");
         }
@@ -64,6 +65,7 @@ internal static class AgentDefinitionWriteRules
     /// The store of the agents' versions, read for the callees a definition pins; an overlay store for an import.
     /// <see langword="null"/> when the host has none.
     /// </param>
+    /// <param name="lookup">Finds the definition of a callee the store does not hold (<see cref="AgentDefinitionValidator.Lookup"/>).</param>
     /// <param name="request">The definition to write.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The refusal; <see langword="null"/> when the graph is valid.</returns>
@@ -75,6 +77,7 @@ internal static class AgentDefinitionWriteRules
     public static async ValueTask<WriteRuleFinding?> ValidateCallGraphAsync(
         IAgentCatalog catalog,
         IAgentDefinitionStore? definitions,
+        AgentDefinitionLookup? lookup,
         AgentDefinitionRequest request,
         CancellationToken cancellationToken)
     {
@@ -89,7 +92,7 @@ internal static class AgentDefinitionWriteRules
         var descriptors = await catalog.ListAsync(cancellationToken).ConfigureAwait(false);
 
         return await AgentCallGraph
-            .ValidateAsync(request.Name, request.CallableAgents, descriptors, definitions, cancellationToken)
+            .ValidateAsync(request.Name, request.CallableAgents, descriptors, definitions, lookup, cancellationToken)
             .ConfigureAwait(false) is { } problem
             ? WriteRuleFinding.BadRequest("Call graph invalid", problem.Message, problem.Code, "callableAgents")
             : null;

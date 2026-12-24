@@ -516,7 +516,9 @@ public static partial class TraconServiceCollectionExtensions
             // names are reported directly as an error without attempting a fresh MCP scan.
             provider.GetService<IMcpToolRefresher>(),
             // A loop reviewer's version pin is looked up here, the way a workflow node's is.
-            provider.GetService<IAgentDefinitionStore>()));
+            provider.GetService<IAgentDefinitionStore>(),
+            // The call graph follows the definition of an agent that a definition source or the code holds.
+            provider.GetRequiredService<AgentDefinitionLookup>()));
 
         // The same instance behind the public interface, for a host that writes definitions from its own code. The
         // host's own registration of the interface wins (TryAdd).

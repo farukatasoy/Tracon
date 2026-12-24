@@ -58,7 +58,6 @@ internal static class AuditEndpoints
 
         builder.MapGet("/api/audit/{entity}", async Task<Ok<IReadOnlyList<AuditEntry>>> (
                 string entity,
-                HttpContext httpContext,
                 IAuditLog auditLog,
                 ITenantContext tenants,
                 int? limit,
@@ -68,8 +67,7 @@ internal static class AuditEndpoints
                     new AuditQuery
                     {
                         TenantId = tenants.TenantId,
-                        // An entity holds the id it is about, and an id can hold a slash.
-                        Entity = SentRouteValue.Of(httpContext, entity),
+                        Entity = entity,
                         Limit = limit is { } max ? Math.Clamp(max, 1, 500) : 100,
                     },
                     cancellationToken).ConfigureAwait(false);

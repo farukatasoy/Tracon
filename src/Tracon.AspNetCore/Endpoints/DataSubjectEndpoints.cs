@@ -125,10 +125,7 @@ internal static class DataSubjectEndpoints
             return NoPersistentStorage();
         }
 
-        // The route value keeps an encoded slash encoded: everything below acts on the id the caller sent.
-        var subjectId = SentRouteValue.Of(context, id, segmentsAfter: 1);
-
-        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, subjectId, tenants.TenantId, cancellationToken)
+        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -174,10 +171,7 @@ internal static class DataSubjectEndpoints
             return NoPersistentStorage();
         }
 
-        // The route value keeps an encoded slash encoded: the scope, the rows and the audit entry use the id the caller sent.
-        var subjectId = SentRouteValue.Of(context, id);
-
-        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, subjectId, tenants.TenantId, cancellationToken)
+        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -238,14 +232,14 @@ internal static class DataSubjectEndpoints
                 metrics,
                 tenants.TenantId,
                 action: "data_subject.erase",
-                entity: $"data-subject:{subjectId}",
+                entity: $"data-subject:{id}",
                 before: null,
                 // Redaction applies here too. Today's payload carries no secret,
                 // but this was the ONLY direct IAuditLog write that skipped the
                 // filter; the next change to the payload's shape would have had
                 // no protection at all.
-                after: DescribeErasure(subjectId, counts, unresolved),
-                refusal: $"The erasure of data subject '{subjectId}' was not applied",
+                after: DescribeErasure(id, counts, unresolved),
+                refusal: $"The erasure of data subject '{id}' was not applied",
                 timeProvider,
                 ct),
             cancellationToken).ConfigureAwait(false);

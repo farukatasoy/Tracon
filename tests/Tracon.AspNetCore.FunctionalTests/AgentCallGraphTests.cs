@@ -63,6 +63,72 @@ public sealed class AgentCallGraphTests
     }
 
     [Fact]
+    public async Task A_cycle_through_a_pinned_version_of_a_definition_source_is_rejected()
+    {
+        // The store holds nothing of 'b'. Its version 1 calls 'a' and its current version calls nobody.
+        await using var host = await StartWithSourceAsync(static source => source.Add(Calling("b", "a")).Add(Calling("b")));
+
+        using var response = await host.Client.PostAsJsonAsync(
+            Agents,
+            TestData.Request(name: "a") with { CallableAgents = [new CallableAgentReference { Name = "b", Version = 1 }] });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        var problem = await TraconTestHost.ReadJsonAsync(response);
+        problem.GetProperty("code").GetString().ShouldBe("cycle");
+        Detail(problem).ShouldContain("a -> b@1 -> a", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_pin_on_a_definition_source_steps_around_a_cycle_of_the_current_version()
+    {
+        await using var host = await StartWithSourceAsync(static source => source.Add(Calling("b")).Add(Calling("b", "a")));
+
+        using var pinned = await host.Client.PostAsJsonAsync(
+            Agents,
+            TestData.Request(name: "a") with { CallableAgents = [new CallableAgentReference { Name = "b", Version = 1 }] });
+
+        pinned.StatusCode.ShouldBe(HttpStatusCode.Created, await pinned.Content.ReadAsStringAsync());
+
+        // The control: without the pin the current version closes the cycle.
+        using var current = await host.Client.PutAsJsonAsync(
+            new Uri("/tracon/api/agents/a", UriKind.Relative),
+            TestData.Request(name: "a") with { CallableAgents = ["b"] });
+
+        current.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Detail(await TraconTestHost.ReadJsonAsync(current)).ShouldContain("a -> b -> a", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task The_validation_endpoint_follows_the_pin_of_a_definition_source_too()
+    {
+        await using var host = await StartWithSourceAsync(static source => source.Add(Calling("b", "a")).Add(Calling("b")));
+
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/validate", UriKind.Relative),
+            TestData.Request(name: "a") with { CallableAgents = [new CallableAgentReference { Name = "b", Version = 1 }] });
+
+        var report = await TraconTestHost.ReadJsonAsync(response);
+        report.GetProperty("valid").GetBoolean().ShouldBeFalse();
+        report.GetProperty("messages").EnumerateArray()
+            .Select(static message => message.GetProperty("code").GetString()).ShouldContain("cycle", StringComparer.Ordinal);
+    }
+
+    private static Task<TraconTestHost> StartWithSourceAsync(Action<VersionedInMemoryDefinitionSource> fill)
+    {
+        var source = new VersionedInMemoryDefinitionSource();
+        fill(source);
+
+        return TraconTestHost.StartAsync(configureTracon: builder => builder.AddAgentDefinitionSource(source));
+    }
+
+    private static AgentDefinition Calling(string name, params string[] calls)
+        => TestData.Definition(name) with
+        {
+            CallableAgents = [.. calls.Select(static callee => new CallableAgentReference { Name = callee })],
+        };
+
+    [Fact]
     public async Task Valid_graph_is_saved_and_appears_in_the_catalog()
     {
         await using var host = await TraconTestHost.StartAsync();

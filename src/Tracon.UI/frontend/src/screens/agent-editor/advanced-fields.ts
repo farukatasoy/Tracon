@@ -291,6 +291,49 @@ const COMPACTION_SETTINGS: readonly (keyof CompactionSettings)[] = [
 ];
 
 /**
+ * The stored compaction settings that the selected strategy has no control for. A save sends them as they were stored,
+ * so choosing another strategy does not delete what the person cannot see.
+ *
+ * Two kinds stay behind when the strategy changes, because they would not rest unread: the server refuses a threshold
+ * with any strategy but the context-window one, and a trigger left over from another strategy would hold the
+ * context-window one back.
+ */
+export function unshownCompaction(form: FormState): Partial<CompactionSettings> {
+  const stored = form.stored?.compaction;
+  const strategy = form.compaction.strategy;
+
+  if (stored === null || stored === undefined) {
+    return {};
+  }
+
+  const controls = compactionControls(strategy);
+  const left: readonly (keyof CompactionSettings)[] =
+    stored.strategy === strategy
+      ? []
+      : ['toolEvictionThreshold', 'truncationThreshold', 'triggerTokens', 'triggerMessages', 'triggerTurns'];
+
+  return Object.fromEntries(
+    COMPACTION_SETTINGS.filter((setting) => setting in stored && !controls.has(setting) && !left.includes(setting)).map(
+      (setting) => [setting, stored[setting]],
+    ),
+  );
+}
+
+/** The compaction settings the form holds and the selected strategy has a control for. */
+export function shownCompaction(form: FormState): CompactionSettings {
+  const compaction: CompactionSettings = { ...form.compaction };
+  const controls = compactionControls(form.compaction.strategy);
+
+  for (const setting of COMPACTION_SETTINGS) {
+    if (!controls.has(setting)) {
+      delete compaction[setting];
+    }
+  }
+
+  return compaction;
+}
+
+/**
  * The summarization model to send. The screen has a box for the provider and one for the name; every other setting of
  * the stored model stays.
  *
@@ -374,16 +417,12 @@ export function uneditedSettings(form: FormState): string[] {
   const strategy = form.compaction.strategy;
 
   if (strategy !== 'None') {
-    const controls = compactionControls(strategy);
-
-    for (const setting of COMPACTION_SETTINGS) {
-      if (!controls.has(setting)) {
-        add(`compaction.${setting}`, form.compaction[setting]);
-      }
+    for (const [setting, value] of Object.entries(unshownCompaction(form))) {
+      add(`compaction.${setting}`, value);
     }
 
     // The summarization model has a provider and a model box only.
-    if (controls.has('summarizationModel')) {
+    if (compactionControls(strategy).has('summarizationModel')) {
       for (const [key, value] of Object.entries(summarizationModelToSend(form) ?? {})) {
         if (key !== 'provider' && key !== 'model') {
           add(`compaction.summarizationModel.${key}`, value);

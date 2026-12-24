@@ -5,12 +5,12 @@ using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
-/// The management API refuses a name it could not address again, and keeps accepting every name it can.
+/// The management API refuses a name with a '/', and keeps accepting every other name an address can carry.
 /// </summary>
 /// <remarks>
-/// A '/' in a name cannot be routed: the escaped form in the <c>Location</c> header is not decoded back, so a definition
-/// saved under it would be created and then never read, updated, deleted or run by name. The store and the catalog
-/// accept the name (their own tests say so); only the writer that turns it into an address says no.
+/// The routes read an escaped '/' back (<see cref="SlashIdRouteTests"/>), but a proxy in front of them can refuse or
+/// decode it, and an agent under such a name has no file memory. The store and the catalog accept the name (their own
+/// tests say so); only the writer that turns it into an address says no.
 /// </remarks>
 public sealed class AgentNameWriteTests
 {

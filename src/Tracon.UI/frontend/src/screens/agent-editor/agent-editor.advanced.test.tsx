@@ -402,6 +402,18 @@ describe('the summarization model', () => {
     expect(await save()).toStrictEqual({ ...summarizer, provider: 'OpenAI' });
   });
 
+  it('keeps every setting when another strategy is chosen and the first one is chosen again', async () => {
+    const save = await openSummarizer();
+    const strategy = screen.getByLabelText('Compaction strategy');
+
+    fireEvent.change(strategy, { target: { value: 'Truncation' } });
+    expect(await save()).toStrictEqual(summarizer);
+
+    fireEvent.change(strategy, { target: { value: 'Pipeline' } });
+    expect((screen.getByLabelText('Summarization model name') as HTMLInputElement).value).toBe('gpt-5.4-mini');
+    expect(await save()).toStrictEqual(summarizer);
+  });
+
   it('is removed when both fields are empty, and keeps its settings while they are typed again', async () => {
     const save = await openSummarizer();
 

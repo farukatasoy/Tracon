@@ -66,8 +66,8 @@ is a valid session id. The length is the narrowest column that stores it (SQL Se
 SQL Server ignores trailing spaces in a key and the other stores do not, so a thread would be one session on one store
 and two on another.
 
-In a path, send an id percent-encoded: `team/42` is `GET /api/sessions/team%2F42`. The session,
-conversation and audit routes act on the id you encoded.
+In a path, send an id percent-encoded: `team/42` is `GET /api/sessions/team%2F42`. Every Tracon route acts on the
+id or the name you encoded, an agent or a workflow named `support/v2` included.
 
 It is not the rule of a [workflow execution id](/guides/schedules/#give-an-item-its-own-values), which is narrower
 (at most 128 letters, digits, `-` or `_`). An id that satisfies both, such as `order_42-v1`, works as either.

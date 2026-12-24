@@ -635,7 +635,7 @@ internal static class EvalEndpoints
                     }),
                     cancellationToken).ConfigureAwait(false);
 
-                return TypedResults.Created($"/api/evals/{name}/cases", outcome.Case);
+                return TypedResults.Created($"/api/evals/{Uri.EscapeDataString(name)}/cases", outcome.Case);
         }
     }
 

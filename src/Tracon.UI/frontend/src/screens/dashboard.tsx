@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrapAs } from '../lib/api';
+import { TraconError, client, unwrapAs } from '../lib/api';
 import { count, money, percent, relativeTime } from '../lib/format';
 import { usePlural, useT } from '../lib/i18n';
 import {
@@ -24,6 +24,7 @@ import type {
   RunScoreSummary,
   RunStatistics,
   TimeSeriesPoint,
+  WorkflowPendingRequest,
 } from '../lib/server-types';
 
 type Range = '1h' | '24h' | '7d' | '30d';
@@ -111,7 +112,12 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
     queryFn: () => unwrapAs<PendingApproval[]>()(client.GET('/api/approvals/pending')),
     enabled: countsApprovals,
   });
-  const alertSources = [alertStats, health, ...(countsApprovals ? [approvals] : [])];
+  // Counted the same way: an answered workflow run stays `AwaitingInput` too, and its answer continues on a new run.
+  const requests = useQuery({
+    queryKey: ['workflow-inbox', 'dashboard'],
+    queryFn: readWaitingRequests,
+  });
+  const alertSources = [alertStats, health, requests, ...(countsApprovals ? [approvals] : [])];
 
   return (
     <>
@@ -251,7 +257,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
               )}
               <AlertsRow
                 runsWithUnknownPricing={alertStats.data?.runsWithUnknownPricing}
-                awaitingInputRuns={alertStats.data?.awaitingInputRuns}
+                awaitingRequests={requests.data?.length}
                 awaitingApprovals={approvals.data?.length}
                 unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
                 canAdminister={meta.roles.canAdminister}
@@ -595,9 +601,27 @@ function StripTile({
   );
 }
 
+/** The most requests one page of the inbox holds (`WorkflowRequestQuery.MaxTake`). */
+const MAX_REQUESTS = 200;
+
+/** The workflow requests nobody has answered. A host without the workflow engine answers `501`: nothing waits there. */
+async function readWaitingRequests(): Promise<WorkflowPendingRequest[]> {
+  try {
+    return await unwrapAs<WorkflowPendingRequest[]>()(
+      client.GET('/api/workflows/requests', { params: { query: { state: 'pending', take: MAX_REQUESTS } } }),
+    );
+  } catch (error) {
+    if (error instanceof TraconError && error.status === 501) {
+      return [];
+    }
+
+    throw error;
+  }
+}
+
 function AlertsRow({
   runsWithUnknownPricing,
-  awaitingInputRuns,
+  awaitingRequests,
   awaitingApprovals,
   unhealthyProviders,
   canAdminister,
@@ -605,7 +629,7 @@ function AlertsRow({
   canSayAllClear,
 }: {
   runsWithUnknownPricing: number | undefined;
-  awaitingInputRuns: number | undefined;
+  awaitingRequests: number | undefined;
   awaitingApprovals: number | undefined;
   unhealthyProviders: number | undefined;
   canAdminister: boolean;
@@ -618,10 +642,10 @@ function AlertsRow({
   const plural = usePlural();
   const hasUnpriced = (runsWithUnknownPricing ?? 0) > 0;
   const hasUnhealthy = (unhealthyProviders ?? 0) > 0;
-  const hasAwaiting = (awaitingInputRuns ?? 0) > 0;
+  const waiting = awaitingRequests ?? 0;
   const hasApprovals = (awaitingApprovals ?? 0) > 0;
 
-  if (!hasUnpriced && !hasUnhealthy && !hasAwaiting && !hasApprovals) {
+  if (!hasUnpriced && !hasUnhealthy && waiting === 0 && !hasApprovals) {
     if (!canSayAllClear) {
       return null;
     }
@@ -646,9 +670,16 @@ function AlertsRow({
           <Link to="models">{plural('dashboard.unhealthyProviders', unhealthyProviders ?? 0)}</Link>
         </Badge>
       )}
-      {hasAwaiting && (
+      {waiting > 0 && (
         <Badge tone="info">
-          <Link to="runs">{plural('dashboard.awaitingRuns', awaitingInputRuns ?? 0)}</Link>
+          <Link to="approvals">
+            {plural(
+              'dashboard.awaitingRequests',
+              waiting,
+              // A full page can have more behind it.
+              waiting === MAX_REQUESTS ? { n: `${count(waiting)}+` } : undefined,
+            )}
+          </Link>
         </Badge>
       )}
       {hasApprovals && (

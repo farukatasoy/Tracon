@@ -18,6 +18,11 @@ namespace Tracon;
 /// a graph whose cycle exists only through the current version the pin steps around.
 /// </para>
 /// <para>
+/// The definition of a node is read from where the catalog runs it: the store for a stored agent, and the agent source
+/// that holds the name for every other one. The store alone showed no edges for an agent of a versioned definition
+/// source, and the edges of the wrong definition for a stored agent that a source with the same name hides.
+/// </para>
+/// <para>
 /// <strong>Static validation alone is not enough.</strong> An agent registered
 /// via a code-side factory does not carry a declarative definition and
 /// appears as a leaf in the graph; in reality it may still be calling other
@@ -37,6 +42,10 @@ internal static class AgentCallGraph
     /// The store that keeps stored agents' versions. <see langword="null"/> when the host has none, in which case a
     /// pinned reference has no edges to follow and an unpinned one follows the names the catalog reports.
     /// </param>
+    /// <param name="lookup">
+    /// Finds the definition of an agent the store does not hold: one of a definition source, or one defined in code.
+    /// <see langword="null"/> leaves such an agent with the names the catalog reports.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The code and description when there is a problem; <see langword="null"/> when the graph is valid.
@@ -51,6 +60,7 @@ internal static class AgentCallGraph
         IReadOnlyList<CallableAgentReference> callableAgents,
         IReadOnlyList<AgentDescriptor> descriptors,
         IAgentDefinitionStore? definitions,
+        AgentDefinitionLookup? lookup,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentName);
@@ -93,7 +103,7 @@ internal static class AgentCallGraph
         }
 
         var root = new CallNode(agentName, null);
-        var edges = new EdgeReader(root, ToNodes(callableAgents), byName, definitions);
+        var edges = new EdgeReader(root, ToNodes(callableAgents), byName, definitions, lookup);
 
         return await FindCycleAsync(root, edges, cancellationToken).ConfigureAwait(false) is { } cycle
             ? new AgentCallGraphProblem(
@@ -180,12 +190,13 @@ internal static class AgentCallGraph
         public override string ToString() => Version is { } version ? $"{Name}@{version}" : Name;
     }
 
-    /// <summary>Reads the callable agents of a node: the definition being validated, a stored version, or the current one.</summary>
+    /// <summary>Reads the callable agents of a node: the definition being validated, a pinned version, or the current one.</summary>
     private sealed class EdgeReader(
         CallNode root,
         IReadOnlyList<CallNode> rootEdges,
         Dictionary<string, AgentDescriptor> descriptors,
-        IAgentDefinitionStore? definitions)
+        IAgentDefinitionStore? definitions,
+        AgentDefinitionLookup? lookup)
     {
         public async ValueTask<IReadOnlyList<CallNode>> ReadAsync(CallNode node, CancellationToken cancellationToken)
         {
@@ -194,27 +205,57 @@ internal static class AgentCallGraph
                 return rootEdges;
             }
 
-            if (node.Version is { } version)
-            {
-                // A version that does not exist is CallableAgentPins' finding, and a host without a store keeps no
-                // versions to read.
-                return definitions is not null
-                    && await definitions.GetVersionAsync(node.Name, version, cancellationToken).ConfigureAwait(false) is { } stored
-                        ? ToNodes(stored.CallableAgents)
-                        : [];
-            }
+            descriptors.TryGetValue(node.Name, out var descriptor);
 
-            if (!descriptors.TryGetValue(node.Name, out var descriptor) || descriptor.CallableAgentNames.Count == 0)
+            // The descriptor describes the current version only, so it says nothing about the edges of a pinned one.
+            if (node.Version is null && (descriptor is null || descriptor.CallableAgentNames.Count == 0))
             {
                 return [];
             }
 
-            // The descriptor reports names only; the stored current definition also carries the pins of its own callees.
-            // A code-defined agent has no stored definition and keeps the names.
-            return definitions is not null
-                && await definitions.GetAsync(node.Name, cancellationToken).ConfigureAwait(false) is { } current
-                    ? ToNodes(current.CallableAgents)
-                    : [.. descriptor.CallableAgentNames.Select(static name => new CallNode(name, null))];
+            // The descriptor reports names only; the definition also carries the pins of its own callees.
+            if (await FindDefinitionAsync(node, descriptor, cancellationToken).ConfigureAwait(false) is { } definition)
+            {
+                return ToNodes(definition.CallableAgents);
+            }
+
+            // A version that does not exist is CallableAgentPins' finding, and a source without a history has none to
+            // read. An agent built by a factory has no definition and keeps the names.
+            return node.Version is null
+                ? [.. descriptor!.CallableAgentNames.Select(static name => new CallNode(name, null))]
+                : [];
+        }
+
+        private async ValueTask<AgentDefinition?> FindDefinitionAsync(
+            CallNode node,
+            AgentDescriptor? descriptor,
+            CancellationToken cancellationToken)
+        {
+            // The store is handed in, not found through the sources, because an import lays its package over it.
+            if (descriptor is null or { Origin: AgentDefinitionOrigin.Database })
+            {
+                return definitions is null
+                    ? null
+                    : node.Version is { } version
+                        ? await definitions.GetVersionAsync(node.Name, version, cancellationToken).ConfigureAwait(false)
+                        : await definitions.GetAsync(node.Name, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (lookup is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return (await lookup.FindAsync(node.Name, node.Version, cancellationToken).ConfigureAwait(false)).Definition;
+            }
+            catch (TraconException)
+            {
+                // The lookup recorded and logged the failure. A save is not refused for a source that is down: the graph
+                // keeps what the catalog reported, and the depth counter still bounds the run.
+                return null;
+            }
         }
     }
 }

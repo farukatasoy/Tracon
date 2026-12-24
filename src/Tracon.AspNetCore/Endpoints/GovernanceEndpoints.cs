@@ -572,9 +572,6 @@ internal static partial class GovernanceEndpoints
                     return McpNotRegisteredProblem();
                 }
 
-                // The server names its prompts, and a name can hold a slash.
-                prompt = SentRouteValue.Of(httpContext, prompt);
-
                 var (request, bindError) = await RequestBodyBinding
                     .ReadOptionalAsync<McpPromptArgumentsRequest>(httpContext, cancellationToken)
                     .ConfigureAwait(false);

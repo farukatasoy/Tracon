@@ -186,7 +186,7 @@ internal static partial class AgentEndpoints
             return invalid.ToProblem();
         }
 
-        if (await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, request, cancellationToken).ConfigureAwait(false) is { } cycle)
+        if (await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, validator.Lookup, request, cancellationToken).ConfigureAwait(false) is { } cycle)
         {
             return cycle.ToProblem();
         }
@@ -284,7 +284,7 @@ internal static partial class AgentEndpoints
             return conflict.ToProblem();
         }
 
-        if (await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, request, cancellationToken).ConfigureAwait(false) is { } cycle)
+        if (await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, validator.Lookup, request, cancellationToken).ConfigureAwait(false) is { } cycle)
         {
             return cycle.ToProblem();
         }

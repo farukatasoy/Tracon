@@ -850,7 +850,7 @@ internal sealed class DefinitionImportPlanner
             }
 
             var finding = AgentDefinitionWriteRules.Validate(request)
-                ?? await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, request, cancellationToken).ConfigureAwait(false);
+                ?? await AgentDefinitionWriteRules.ValidateCallGraphAsync(catalog, definitions, _validator.Lookup, request, cancellationToken).ConfigureAwait(false);
 
             if (finding is not null)
             {

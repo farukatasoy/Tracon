@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Every route finds a name that holds `/`.** An agent or a workflow defined in code as `support/v2` answered `404` on `/api/agents/support%2Fv2`, on its `run` and on the AG-UI endpoint, because the server does not decode `%2F` in a path. A `PUT` of a workflow, an eval suite, an experiment, a schedule, a trigger or a webhook stored the name still encoded, as `support%2Fv2`. All routes of Tracon now act on the name you encoded. The management API still refuses a new agent whose name holds `/`.
+  What to do:
+  - **If you saved a record through a path with `%2F`, its stored name holds the three characters `%2F`.** Save it again under the name you want, and delete the old one with `%252F` in the path (`DELETE /api/workflows/support%252Fv2`). A script that reads it with `%2F` now gets `404` until you do.
+- **The call graph check follows a pinned version of an agent from a definition source.** It read pinned versions from the store only, so a cycle through version 1 of an agent of your own `IVersionedAgentDefinitionSource` was saved, and the run then spent tokens up to the depth limit. The check now reads the definition from the source the catalog runs. The pins of an agent defined in code are followed too.
+  What to do:
+  - Nothing. A definition with such a cycle that you already saved keeps running to the depth limit; its next save answers `400` with the code `cycle`.
+- **The dashboard alert for waiting workflows goes away when the last request is answered.** It counted the runs with the status `AwaitingInput`, which an answered run keeps. It now counts the requests nobody has answered and opens the Approvals screen.
+  What to do:
+  - Nothing. `awaitingInputRuns` of `GET /api/stats` still counts the runs by status. An agent run that stopped at a question of an MCP server is not in the alert: only the next message of its session can answer it.
+- **Changing the compaction strategy in the console keeps the other settings.** Choosing another strategy emptied the whole block, so the summarization model lost its temperature, limits and fallbacks, which no field shows. The editor now sends the stored settings back and names those the new strategy does not show. A trigger is left out when you change to `ContextWindow`, and a threshold when you leave it.
+  What to do:
+  - Nothing.
 - **Breaking: an MCP server registration records its authorization server, and a client secret is not sent to another one after a restart.** The check compared with the stored token only, so with the `Memory` token store every restart removed it, and the next **Authorize** sent the client secret to whichever authorization server the MCP server named. The first authorization that succeeds now records the address in the registration (`oauthIssuer`, a new column of `mcp_servers`), and every later one is compared with it. You can also set `oauthIssuer` yourself, over `PUT /api/mcp-servers/{name}` or in the console, before the first authorization. A recorded address writes `mcp.oauth.issuer-recorded` to the audit trail. A registration with a client secret no longer has to be deleted when its authorization server moves: save it with the new client id, secret and `oauthIssuer`, then authorize. See [When a server names another authorization server](https://tracon.dev/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
   What to do:
   - **Apply the migrations** (`0083_mcp_oauth_issuer` on PostgreSQL, `0078` on SQL Server, `0071` on SQLite).

@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
@@ -70,6 +71,33 @@ public sealed class ApprovalTests(BrowserFixture browsers)
             RegexOptions.None,
             TimeSpan.FromSeconds(1)));
         await Expect(session.Page.GetByTestId("workflow-pending-request")).ToBeVisibleAsync();
+
+        // The dashboard's alerts count the request and lead back here.
+        var alert = session.Page.GetByRole(AriaRole.Link, new() { Name = "1 workflow request awaits an answer", Exact = true });
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await alert.ClickAsync();
+        await Expect(session.Page).ToHaveURLAsync($"{host.UiAddress}/approvals");
+
+        using var waiting = JsonDocument.Parse(await api.GetStringAsync("api/workflows/requests"));
+        var request = waiting.RootElement.EnumerateArray().Single();
+        var runId = request.GetProperty("runId").GetString();
+
+        using var answered = await api.PostAsJsonAsync(
+            $"api/workflows/runs/{runId}/respond",
+            new { requestId = request.GetProperty("requestId").GetString(), approved = true });
+
+        answered.EnsureSuccessStatusCode();
+        _ = await answered.Content.ReadAsStringAsync();
+
+        // The answered run keeps its status, and the alert is gone: it counts what still waits.
+        using var run = JsonDocument.Parse(await api.GetStringAsync($"api/runs/{runId}"));
+        run.RootElement.GetProperty("status").GetString().ShouldBe("AwaitingInput");
+
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await Expect(session.Page.GetByText("Nothing needs attention.", new() { Exact = true })
+            .Or(session.Page.GetByText("run with an unpriced model").First)
+            .Or(session.Page.GetByText("runs with unpriced models").First)).ToBeVisibleAsync();
+        await Expect(alert).ToHaveCountAsync(0);
     }
 
     [Fact]

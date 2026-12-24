@@ -3,7 +3,17 @@ import type { AgentDefinition } from '../../lib/server-types';
 import { enAgents } from '../../locales/en/agents';
 import { trAgents } from '../../locales/tr/agents';
 import { isIncompleteResource, uneditedSettings } from './advanced-fields';
-import { emptyForm, fromDefinition, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, withModes } from './model';
+import {
+  emptyForm,
+  fromDefinition,
+  isValidSeed,
+  isValidThreshold,
+  toRequest,
+  withDefaultProvider,
+  withModes,
+  type CompactionForm,
+  type FormState,
+} from './model';
 
 describe('withDefaultProvider', () => {
   it('defaults to the first catalog provider when the form has none', () => {
@@ -430,6 +440,58 @@ describe('framework provider settings', () => {
     const form = { ...fromDefinition(base), compaction: { strategy: 'Truncation' as const }, toolEvictionThreshold: '0.4' };
 
     expect(toRequest(form).compaction).toStrictEqual({ strategy: 'Truncation' });
+  });
+
+  describe('when the strategy changes', () => {
+    const summarization = {
+      strategy: 'Summarization',
+      triggerTokens: 1000,
+      summarizationPrompt: 'Keep the decisions.',
+      summarizationModel: { provider: 'openai', model: 'small', temperature: 0.2, providerSettings: { 'openai.store': true } },
+    };
+    const stored = { ...base, compaction: summarization } as unknown as AgentDefinition;
+    const choose = (form: FormState, strategy: CompactionForm['strategy']): FormState => ({
+      ...form,
+      compaction: { ...form.compaction, strategy },
+    });
+
+    it('keeps the settings the new strategy has no control for, and names them', () => {
+      const form = choose(fromDefinition(stored), 'Truncation');
+
+      expect(toRequest(form).compaction).toStrictEqual({ ...summarization, strategy: 'Truncation' });
+      expect(uneditedSettings(form)).toStrictEqual(['compaction.summarizationPrompt', 'compaction.summarizationModel']);
+    });
+
+    it('gives the stored settings back unchanged after a round trip', () => {
+      const form = choose(choose(choose(fromDefinition(stored), 'ContextWindow'), 'None'), 'Summarization');
+
+      expect(toRequest(form).compaction).toStrictEqual(summarization);
+    });
+
+    it('leaves the trigger behind for the context-window strategy, which would wait for it', () => {
+      const sent = toRequest(choose(fromDefinition(stored), 'ContextWindow')).compaction;
+
+      expect(sent).toStrictEqual({
+        strategy: 'ContextWindow',
+        summarizationPrompt: summarization.summarizationPrompt,
+        summarizationModel: summarization.summarizationModel,
+      });
+    });
+
+    it('leaves the thresholds behind for any other strategy, which the server refuses with them', () => {
+      const contextWindow = { ...base, compaction: { strategy: 'ContextWindow', maxContextWindowTokens: 8000, toolEvictionThreshold: 0.4 } };
+      const form = choose(fromDefinition(contextWindow as unknown as AgentDefinition), 'Truncation');
+
+      expect(toRequest(form).compaction).toStrictEqual({ strategy: 'Truncation', maxContextWindowTokens: 8000 });
+      expect(toRequest(choose(form, 'ContextWindow')).compaction).toStrictEqual(contextWindow.compaction);
+    });
+
+    it('does not send what was typed for the strategy that was left', () => {
+      const typed = fromDefinition({ ...base, compaction: { strategy: 'SlidingWindow', triggerTurns: 4 } } as unknown as AgentDefinition);
+      const form = choose({ ...typed, compaction: { ...typed.compaction, minimumPreservedTurns: 9 } }, 'Truncation');
+
+      expect(toRequest(form).compaction).toStrictEqual({ strategy: 'Truncation', triggerTurns: 4 });
+    });
   });
 
   it('names an example threshold that the form accepts, in both languages', () => {

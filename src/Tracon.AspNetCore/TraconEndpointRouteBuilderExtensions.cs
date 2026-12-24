@@ -171,6 +171,10 @@ public static class TraconEndpointRouteBuilderExtensions
         // reaches it first; whatever it does not recognize still becomes the 503.
         app.Use(StoreDataFaultProblemMiddleware.InvokeAsync);
 
+        // A name or an id can hold a '/', which the server leaves encoded in a route value. This covers every endpoint
+        // tagged Tracon in the application, the AG-UI ones too.
+        app.Use(SentRouteValue.InvokeAsync);
+
         // A route segment that is only whitespace is not found; a store's argument guard must not turn it into a 500.
         app.Use(BlankRouteValueProblemMiddleware.InvokeAsync);
 

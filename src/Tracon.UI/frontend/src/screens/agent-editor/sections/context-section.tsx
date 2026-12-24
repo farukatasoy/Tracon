@@ -119,12 +119,9 @@ export function ContextSection({
           <Select
             value={form.compaction.strategy}
             onChange={(value) =>
-              setForm({
-                ...form,
-                compaction: { strategy: value as CompactionStrategyKind },
-                toolEvictionThreshold: '',
-                truncationThreshold: '',
-              })
+              // The other settings stay in the form: `toCompaction` decides which of them a save sends, and a person who
+              // comes back to the first strategy finds them again.
+              setForm({ ...form, compaction: { ...form.compaction, strategy: value as CompactionStrategyKind } })
             }
           >
             {COMPACTION_STRATEGIES.map((strategy) => (

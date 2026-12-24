@@ -23,11 +23,13 @@ import {
   fromMcpResource,
   metadataRows,
   providerSettingsText,
+  shownCompaction,
   summarizationModelToSend,
   toMcpResourceUris,
   toMetadata,
   toProviderSettings,
   toResponseCache,
+  unshownCompaction,
   type McpResourceRow,
   type MetadataRow,
 } from './advanced-fields';
@@ -545,13 +547,17 @@ function toHarness(harness: HarnessSettings): HarnessSettings {
 }
 
 /**
- * The compaction settings to send. Only the context-window strategy reads the thresholds. A threshold the
+ * The compaction settings to send: what the selected strategy has a control for, and the stored settings it has none
+ * for (`unshownCompaction`). Only the context-window strategy reads the thresholds. A threshold the
  * stored definition carries as `null` stays `null`, and one that was never set stays absent.
  */
 function toCompaction(form: FormState): CompactionSettings {
-  const compaction: CompactionSettings = { ...form.compaction };
+  const compaction: CompactionSettings = { ...shownCompaction(form), ...unshownCompaction(form) };
 
-  if ('summarizationModel' in compaction) {
+  if (
+    'summarizationModel' in compaction &&
+    (form.compaction.strategy === 'Summarization' || form.compaction.strategy === 'Pipeline')
+  ) {
     compaction.summarizationModel = summarizationModelToSend(form);
   }
 

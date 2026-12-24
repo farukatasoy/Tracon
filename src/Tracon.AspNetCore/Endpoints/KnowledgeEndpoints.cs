@@ -204,7 +204,6 @@ internal static class KnowledgeEndpoints
     private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
         string collection,
         string sourceId,
-        HttpContext httpContext,
         KnowledgeIngestionService service,
         [FromServices] ITenantContext tenants,
         [FromServices] IAuditLog auditLog,
@@ -218,15 +217,14 @@ internal static class KnowledgeEndpoints
             return NotSupported();
         }
 
-        var source = SentRouteValue.Of(httpContext, sourceId);
         int deleted;
 
         try
         {
-            deleted = await service.DeleteSourceAsync(collection, source, cancellationToken).ConfigureAwait(false);
+            deleted = await service.DeleteSourceAsync(collection, sourceId, cancellationToken).ConfigureAwait(false);
         }
         // A blank segment is left to BlankRouteValueProblemMiddleware, which answers 404 as every other operation does.
-        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection) && !string.IsNullOrWhiteSpace(source))
+        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection) && !string.IsNullOrWhiteSpace(sourceId))
         {
             return Invalid(CleanMessage(ex));
         }
@@ -235,7 +233,7 @@ internal static class KnowledgeEndpoints
         if (deleted > 0)
         {
             await WriteAuditAsync(
-                "knowledge.delete", collection, source,
+                "knowledge.delete", collection, sourceId,
                 tenants, auditLog, actorResolver, loggerFactory, metrics, cancellationToken).ConfigureAwait(false);
         }
 

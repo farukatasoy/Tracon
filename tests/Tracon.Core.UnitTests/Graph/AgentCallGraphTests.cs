@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Tracon.Core.UnitTests.Fakes;
+
 namespace Tracon.Core.UnitTests.Graph;
 
 /// <summary>
@@ -166,6 +169,42 @@ public sealed class AgentCallGraphTests
         (await Validate("a", [Pinned("b", 1)], descriptors)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task The_pins_of_an_agent_outside_the_store_are_followed()
+    {
+        // a -> b (from a definition source) and b pins c@1, whose version 1 calls a. The descriptor of b names c only.
+        var store = new InMemoryAgentDefinitionStore();
+        await SaveAsync(store, "c", "a");
+        await SaveAsync(store, "c");
+        var lookup = Lookup(new InMemoryDefinitionSource().Add(Definition("b", Pinned("c", 1))));
+
+        (await Validate("a", [new CallableAgentReference { Name = "b" }], [Custom("b", "c"), .. Descriptors(("c", []))], store, lookup))
+            .ShouldNotBeNull()
+            .ShouldContain("a -> b -> c@1 -> a", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_stored_definition_that_another_source_hides_adds_no_edges()
+    {
+        // The catalog runs the source's 'b', which calls nobody in version 1; the hidden stored 'b' calls a.
+        var store = new InMemoryAgentDefinitionStore();
+        await SaveAsync(store, "b", "a");
+        var lookup = Lookup(new VersionedInMemoryDefinitionSource().Add(Definition("b")));
+
+        (await Validate("a", [Pinned("b", 1)], [Custom("b")], store, lookup)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_source_that_fails_leaves_the_names_the_catalog_reported()
+    {
+        var lookup = Lookup(new InMemoryDefinitionSource { Failure = new InvalidOperationException("down") }.Add(Definition("b")));
+
+        (await Validate("a", [new CallableAgentReference { Name = "b" }], [Custom("b", "a")], lookup: lookup))
+            .ShouldNotBeNull()
+            .ShouldContain("a -> b -> a", Case.Sensitive);
+        (await Validate("a", [Pinned("b", 1)], [Custom("b", "a")], lookup: lookup)).ShouldBeNull();
+    }
+
     private static async ValueTask<string?> Validate(
         string agentName,
         string[] calls,
@@ -177,9 +216,28 @@ public sealed class AgentCallGraphTests
         string agentName,
         CallableAgentReference[] calls,
         IReadOnlyList<AgentDescriptor> descriptors,
-        IAgentDefinitionStore? store = null)
-        => (await AgentCallGraph.ValidateAsync(agentName, calls, descriptors, store, CancellationToken.None)
+        IAgentDefinitionStore? store = null,
+        AgentDefinitionLookup? lookup = null)
+        => (await AgentCallGraph.ValidateAsync(agentName, calls, descriptors, store, lookup, CancellationToken.None)
             .ConfigureAwait(false))?.Message;
+
+    private static AgentDefinitionLookup Lookup(InMemoryDefinitionSource source)
+        => new([DefinitionSourceAgentSource.Create(
+            source,
+            new ServiceCollection()
+                .AddSingleton(new AgentDefinitionCompiler(TestData.Providers(new FakeModelProvider()), TestData.Registry()))
+                .AddSingleton(new CompiledAgentCache())
+                .AddSingleton<ITenantContext>(new FixedTenantContext("default"))
+                .BuildServiceProvider())]);
+
+    private static AgentDescriptor Custom(string name, params string[] calls)
+        => new()
+        {
+            Name = name,
+            Origin = AgentDefinitionOrigin.Custom,
+            SourceName = "memory",
+            CallableAgentNames = calls,
+        };
 
     private static CallableAgentReference Pinned(string name, int version) => new() { Name = name, Version = version };
 
