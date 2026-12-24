@@ -159,19 +159,25 @@ On Foundry Local, with either model and thinking on, none of its twelve runs pro
 answer.
 
 **Token usage on a streamed run** was recorded on every run above that finished generating. It
-was missing when Foundry Local failed in the middle of a stream.
+was missing when Foundry Local failed in the middle of a stream;
+[such a run ends `Failed`](#a-generation-that-breaks-fails-the-run).
 
 A small model varies from run to run. These numbers are what was seen on one day, not a
 guarantee, and they say nothing about your model. Measure your own with the same three checks.
 
-### A failed generation can look like success
+### A generation that breaks fails the run
 
 When Foundry Local could not read a tool call out of the model's output, a request without
 streaming answered `HTTP 500`, and the run failed after the client's retries. A streamed
-request got the error as an event inside the stream. The client library ignores that event,
-so the run ends `Completed` with an empty or partial answer. Missing token usage on such a run
-is the sign: check it, not only the answer, before you trust a streamed run from a small
-model.
+request had already answered `200`, so the error came as an event inside the stream. Tracon
+treats that event as a failed call: the run ends `Failed` with error type `upstream_error`. The
+text the model wrote before the error has already reached the caller, so do not use it as a
+complete answer.
+
+The client does not send such a call again. A [fallback model](/guides/reliability/#fall-back-to-a-secondary-provider)
+can take over only when no part of the answer was delivered yet.
+[Run errors](/concepts/run-errors/#decide-a-retry-from-the-failure-not-from-its-text) has the full rule,
+also for a stream that stops with no sign of its end.
 
 ## When something fails
 
