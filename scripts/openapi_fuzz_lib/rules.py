@@ -101,6 +101,7 @@ REPORT_CHECKS = (
 # the Schemathesis configuration file: the configuration applies only the first of several per-operation entries.
 ACCEPTED_ANSWERS: Mapping[tuple[str, str], int] = {
     # No vector store is registered: documented as 501 in the OpenAPI document.
+    ("GET", "/tracon/api/knowledge"): 501,
     ("GET", "/tracon/api/knowledge/{collection}/documents"): 501,
     ("POST", "/tracon/api/knowledge/{collection}/documents"): 501,
     ("DELETE", "/tracon/api/knowledge/{collection}/documents/{sourceId}"): 501,

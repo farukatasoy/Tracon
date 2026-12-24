@@ -588,7 +588,7 @@ class FastGateOptimizationTests(unittest.TestCase):
     def test_format_command_skips_when_no_csharp_files_changed(self):
         self.assertIsNone(gate.format_command(["README.md", "scripts/gate.py"]))
 
-    def test_format_command_scopes_whitespace_to_existing_changed_csharp_files(self):
+    def test_format_command_runs_every_check_on_the_existing_changed_csharp_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             cs = root / "src" / "Sample.cs"
@@ -601,7 +601,8 @@ class FastGateOptimizationTests(unittest.TestCase):
         assert cmd is not None
         self.assertEqual(
             cmd.args,
-            ("dotnet", "format", "whitespace", "Tracon.slnx", "--verify-no-changes", "--include", "src/Sample.cs"),
+            # No `whitespace` subcommand: it sees neither the order of the usings nor a naming rule, and CI checks both.
+            ("dotnet", "format", "Tracon.slnx", "--verify-no-changes", "--include", "src/Sample.cs"),
         )
 
     def test_format_command_falls_back_to_full_solution_on_config_change_or_explicit_flag(self):

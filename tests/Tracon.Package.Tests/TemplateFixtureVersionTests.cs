@@ -34,12 +34,27 @@ public sealed class TemplateFixtureVersionTests(TemplateFixture fixture)
     /// A consumer restores into the folder of this run and nowhere else. In the shared folder two worktrees at the same git
     /// height hold one version of each package between them, and each took the other's away.
     /// </summary>
+    /// <remarks>
+    /// The configuration above the consumer names a fallback folder, as the machine-wide configuration of a Visual Studio
+    /// installation does: NuGet reads packages from it too, so the consumer's own configuration has to drop it.
+    /// </remarks>
     [Fact]
     public async Task A_consumer_restores_the_packages_into_the_folder_of_this_run()
     {
-        using var directory = new TempDirectory();
-        await TemplateFixture.WriteLocalNuGetConfigAsync(directory.Path);
-        await File.WriteAllTextAsync(Path.Combine(directory.Path, "Consumer.csproj"), $"""
+        using var machine = new TempDirectory();
+        var fallback = Directory.CreateDirectory(Path.Combine(machine.Path, "fallback")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(machine.Path, "NuGet.config"), $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <fallbackPackageFolders>
+                <add key="machine" value="{fallback}" />
+              </fallbackPackageFolders>
+            </configuration>
+            """, TestContext.Current.CancellationToken);
+
+        var directory = Directory.CreateDirectory(Path.Combine(machine.Path, "consumer")).FullName;
+        await TemplateFixture.WriteLocalNuGetConfigAsync(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Consumer.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
 
               <PropertyGroup>
@@ -53,13 +68,13 @@ public sealed class TemplateFixtureVersionTests(TemplateFixture fixture)
             </Project>
             """, TestContext.Current.CancellationToken);
 
-        var restore = await ProcessRunner.RunAsync("dotnet", "restore", directory.Path, TimeSpan.FromMinutes(5));
+        var restore = await ProcessRunner.RunAsync("dotnet", "restore", directory, TimeSpan.FromMinutes(5));
 
         restore.ExitCode.ShouldBe(0, restore.Combined);
         Directory.Exists(Path.Combine(fixture.PackagesDirectory, "tracon.abstractions", fixture.Version)).ShouldBeTrue();
 
         using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(
-            Path.Combine(directory.Path, "obj", "project.assets.json"), TestContext.Current.CancellationToken));
+            Path.Combine(directory, "obj", "project.assets.json"), TestContext.Current.CancellationToken));
 
         assets.RootElement.GetProperty("packageFolders").EnumerateObject()
             .Select(static folder => Path.TrimEndingDirectorySeparator(folder.Name))

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import json
 import os
 import pathlib
 import re
@@ -23,6 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import openapi_fuzz  # noqa: E402
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+ROOT = SCRIPTS.parent
 
 
 class LegTests(unittest.TestCase):
@@ -410,6 +412,20 @@ class PolicyFileTests(unittest.TestCase):
             self.assertTrue(template.startswith("/tracon/"), template)
             # Only "cannot do that here" and "upstream unreachable"; a 500 is never acceptable.
             self.assertIn(status, (501, 502), f"{method} {template}")
+
+    def test_every_knowledge_operation_that_documents_the_501_is_accepted(self):
+        # The reference host registers no vector store, so each of them answers 501. A new one that is missing here fails
+        # the weekly run, which nobody waits for.
+        document = json.loads((ROOT / "docs" / "openapi" / "tracon.json").read_text(encoding="utf-8"))
+        documented = {
+            (method.upper(), path)
+            for path, item in document["paths"].items() if path.startswith("/tracon/api/knowledge")
+            for method, operation in item.items() if "501" in operation.get("responses", {})
+        }
+        accepted = {key for key in openapi_fuzz.ACCEPTED_ANSWERS if key[1].startswith("/tracon/api/knowledge")}
+
+        self.assertGreater(len(documented), 3)
+        self.assertEqual(accepted, documented)
 
     def test_an_accepted_answer_is_accepted_only_on_its_own_operation_and_status(self):
         accepts = openapi_fuzz.accepts_answer

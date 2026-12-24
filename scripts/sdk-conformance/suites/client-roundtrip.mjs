@@ -243,6 +243,12 @@ function createRecordingClient(baseUrl, mutate) {
   return { client, capture };
 }
 
+// The document without the operations of the host application. The client is generated from Tracon's own operations, and
+// an endpoint a host adds beside them may even have no operationId.
+function traconDocument(document) {
+  return { ...document, paths: Object.fromEntries(Object.entries(document.paths).filter(([path]) => path.startsWith('/tracon/'))) };
+}
+
 function rank(operation) {
   if (operation.operationId.includes('RunAgent')) {
     return 0;
@@ -325,6 +331,14 @@ async function selfTest(baseUrl, document) {
     ['application/octet-stream', 'text/plain', false],
   ].filter(([listed, actual, expected]) => coversMediaType(listed, actual) !== expected);
 
+  const mixed = traconDocument({ paths: { '/tracon/api/agents': {}, '/demo/steps/narration': {} } });
+
+  results.push({
+    id: "self-test: an operation of the host's own is left out",
+    ok: Object.keys(mixed.paths).join() === '/tracon/api/agents',
+    detail: Object.keys(mixed.paths).join(', '),
+  });
+
   results.push({
     id: 'self-test: a wildcard media type covers what it names and nothing else',
     ok: wildcard.length === 0,
@@ -334,7 +348,8 @@ async function selfTest(baseUrl, document) {
   return results;
 }
 
-export async function run({ baseUrl, document }) {
+export async function run({ baseUrl, document: hostDocument }) {
+  const document = traconDocument(hostDocument);
   const results = await selfTest(baseUrl, document);
   const outcomes = await sweep(baseUrl, document);
   const operations = listOperations(document);

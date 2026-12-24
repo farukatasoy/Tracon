@@ -161,7 +161,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
         help="run every script test suite regardless of which paths changed")
     closing.add_argument(
         "--full-format", action="store_true",
-        help="run full-solution `dotnet format` instead of scoping whitespace checks to changed C# files")
+        help="run full-solution `dotnet format` instead of scoping it to the changed C# files")
     closing.add_argument(
         "--closing-phase", type=int, nargs="+", default=None,
         help="phase numbers allowed to remain marked completed in root docs while the gates run; "

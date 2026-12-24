@@ -21,7 +21,7 @@ namespace Tracon;
 internal static class AgentFileMemoryPaths
 {
     /// <summary>Whether this runtime decomposes a name: with invariant globalization it leaves it as it is.</summary>
-    private static readonly bool s_normalizes = !string.Equals("\u00E9".Normalize(NormalizationForm.FormD), "\u00E9", StringComparison.Ordinal);
+    private static readonly bool Normalizes = !string.Equals("\u00E9".Normalize(NormalizationForm.FormD), "\u00E9", StringComparison.Ordinal);
 
     /// <summary>Gets the directory of one agent of one tenant, with no leading <c>/</c>.</summary>
     /// <param name="tenantId">The tenant, as the tenant context gives it.</param>
@@ -127,7 +127,7 @@ internal static class AgentFileMemoryPaths
     /// <param name="left">A name.</param>
     /// <param name="right">Another name.</param>
     /// <returns><see langword="true"/> when it may; a false match only refuses a name.</returns>
-    internal static bool MayBeSame(string left, string right) => MayBeSame(left, right, s_normalizes);
+    internal static bool MayBeSame(string left, string right) => MayBeSame(left, right, Normalizes);
 
     /// <inheritdoc cref="MayBeSame(string, string)"/>
     /// <param name="left">A name.</param>

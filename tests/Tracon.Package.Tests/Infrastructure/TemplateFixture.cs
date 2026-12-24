@@ -99,7 +99,8 @@ public sealed class TemplateFixture : IAsyncLifetime
     /// </summary>
     /// <remarks>
     /// The Tracon packages come from the local feed only. The shared package folder is the third source, for everything
-    /// else, and it holds Tracon packages of earlier packs under versions this run may produce again.
+    /// else, and it holds Tracon packages of earlier packs under versions this run may produce again. The fallback folders
+    /// are cleared because a Visual Studio installation adds one for the whole machine, and NuGet reads packages from it.
     /// </remarks>
     public static async Task WriteLocalNuGetConfigAsync(string directory)
     {
@@ -114,6 +115,9 @@ public sealed class TemplateFixture : IAsyncLifetime
                 <add key="tracon-local" value="{RepoPaths.PackageReleaseDirectory}" />
                 <add key="shared-packages" value="{SharedPackagesDirectory}" />
               </packageSources>
+              <fallbackPackageFolders>
+                <clear />
+              </fallbackPackageFolders>
               <packageSourceMapping>
                 <clear />
                 <packageSource key="tracon-local">

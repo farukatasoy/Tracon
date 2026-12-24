@@ -171,10 +171,11 @@ def format_command(
 ) -> Command | None:
     """Build the `dotnet format` gate command.
 
-    Because `EnforceCodeStyleInBuild` already runs code-style and analyzer rules during the build,
-    scoping local runs to whitespace on changed `.cs` files cuts ~80 s per run while catching every
-    formatting regression in the edited files. Full-solution format runs when `--full-format` is
-    passed, git history is unavailable, or build/editorconfig settings changed.
+    The scoped command is the one CI runs, narrowed to the changed `.cs` files: 70 s for two files
+    against 100 s for the solution. It is not the `whitespace` subcommand: the build enforces
+    neither the order of the usings nor the naming rules (their severity is set on the rule, which
+    the compiler does not read), so a green local run was red in CI. Full-solution format runs when
+    `--full-format` is passed, git history is unavailable, or build/editorconfig settings changed.
     """
     full_cmd = Command(("dotnet", "format", "Tracon.slnx", "--verify-no-changes"))
     if full or paths is None:
@@ -187,7 +188,7 @@ def format_command(
     )
     if not changed_cs:
         return None
-    return Command(("dotnet", "format", "whitespace", "Tracon.slnx", "--verify-no-changes", "--include", *changed_cs))
+    return Command(("dotnet", "format", "Tracon.slnx", "--verify-no-changes", "--include", *changed_cs))
 
 
 PREFLIGHT_RECEIPT = ARTIFACTS / "preflight-receipt.json"
